@@ -188,9 +188,11 @@ CREATE TABLE dbo.Artigo (
     UnidadePreco    VARCHAR(20)        NULL,
     TaxaPercent     TINYINT            NULL,
     Consumivel      BOOLEAN            NOT NULL DEFAULT FALSE,
+    UnidadesPorCaixa INT               NULL,         -- S7-02: conversão de caixa para unidades
     CONSTRAINT PK_Artigo            PRIMARY KEY (IdArtigo),
     CONSTRAINT UQ_Artigo_Nome       UNIQUE (Nome),
     CONSTRAINT CK_Artigo_Qtd        CHECK (QuantidadeAtual >= 0),
+    CONSTRAINT CK_Artigo_UnidadesPorCaixa CHECK (UnidadesPorCaixa IS NULL OR (UnidadesPorCaixa >= 1 AND UnidadesPorCaixa <= 10000)),
     CONSTRAINT CK_Artigo_Preco      CHECK (PrecoUnitario >= 0 AND TaxaPercent <= 100),
     CONSTRAINT FK_Artigo_Fornecedor FOREIGN KEY (IdFornecedor) REFERENCES dbo.Fornecedor (IdFornecedor)
 );
@@ -264,6 +266,17 @@ CREATE TABLE dbo.QuartoProduto (
     CONSTRAINT FK_QuartoProduto_Quarto     FOREIGN KEY (IdQuarto) REFERENCES dbo.Quarto (IdQuarto) ON DELETE CASCADE,
     CONSTRAINT FK_QuartoProduto_Artigo     FOREIGN KEY (IdArtigo) REFERENCES dbo.Artigo (IdArtigo),
     CONSTRAINT CK_QuartoProduto_Quantidade CHECK (Quantidade > 0)
+);
+
+/* S7-01: produto do stock gasto por um serviço/extra */
+CREATE TABLE dbo.ServicoProduto (
+    IdServico   INT  NOT NULL,
+    IdArtigo    INT  NOT NULL,
+    Quantidade  INT  NOT NULL,
+    CONSTRAINT PK_ServicoProduto            PRIMARY KEY (IdServico),
+    CONSTRAINT FK_ServicoProduto_Servico    FOREIGN KEY (IdServico) REFERENCES dbo.Servico (IdServico) ON DELETE CASCADE,
+    CONSTRAINT FK_ServicoProduto_Artigo     FOREIGN KEY (IdArtigo)  REFERENCES dbo.Artigo (IdArtigo),
+    CONSTRAINT CK_ServicoProduto_Quantidade CHECK (Quantidade > 0)
 );
 
 CREATE TABLE dbo.ReservaProduto (

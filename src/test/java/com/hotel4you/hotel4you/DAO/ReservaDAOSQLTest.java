@@ -150,7 +150,8 @@ class ReservaDAOSQLTest extends PersistenciaBase {
         assertEquals(1, lida.getProdutos().size());
         assertEquals("Toalhas", lida.getProdutos().get(0).getArtigo().getNome());
         assertEquals(4, lida.getProdutos().get(0).getQuantidade());
-        assertEquals(6, artigo("Toalhas").getQuantidadeDisponivel());
+        // S7-01: o stock só baixa no check-in; uma reserva pendente guarda os extras mas não os tira do disponível
+        assertEquals(10, artigo("Toalhas").getQuantidadeDisponivel());
     }
 
     @Test
@@ -323,13 +324,16 @@ class ReservaDAOSQLTest extends PersistenciaBase {
     }
 
     @Test
-    void naoSeGuardaUmaReservaComMaisProdutosDoQueOStockDisponivel() throws SQLException {
+    void reservaPendenteComMaisProdutosDoQueOStockEGuardadaPoisOStockSoSeVerificaNoCheckIn() throws SQLException {
         Artigo toalhas = guardarArtigo("Toalhas", 3);
 
-        assertThrows(DAOException.class, () -> reservaDAO.inserir(new Reserva(0, maria, q201, ENTRADA,
-                ENTRADA.plusDays(2), List.of(), List.of(new ProdutoReserva(toalhas, 5)))));
+        Reserva r = reservaDAO.inserir(new Reserva(0, maria, q201, ENTRADA, ENTRADA.plusDays(2), List.of(),
+                List.of(new ProdutoReserva(toalhas, 5))));
 
-        assertTrue(reservaDAO.listarTodos().isEmpty());
+        // S7-01: pendente não usa stock; a falta de stock só é recusada no check-in
+        // (ver CheckInCheckOutPersistenciaTest.checkInSemStockSuficienteNaoMudaNada)
+        assertEquals(1, reservaDAO.listarTodos().size());
+        assertEquals(5, reservaDAO.procurarPorId(r.getId()).orElseThrow().getProdutos().get(0).getQuantidade());
         assertEquals(3, artigo("Toalhas").getQuantidadeDisponivel());
     }
 }
