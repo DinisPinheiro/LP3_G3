@@ -2,7 +2,12 @@ package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 
+import org.h2.tools.RunScript;
+
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,6 +26,9 @@ import java.sql.Statement;
  * abertas no H2, o que permite confirmar que uma operação fechou todas as ligações que abriu.
  */
 public final class BaseDadosH2 {
+
+    /** Script (em {@code src/test/resources}) que cria a base de dados de teste completa (S7-04). */
+    public static final String SCRIPT_ESQUEMA = "/db/esquema_teste.sql";
 
     private final String url;
     private final String configAnterior;
@@ -107,6 +115,52 @@ public final class BaseDadosH2 {
                 "CREATE TABLE dbo.ServicoProduto (IdServico INT NOT NULL PRIMARY KEY, IdArtigo INT NOT NULL, "
                         + "Quantidade INT NOT NULL)");
         return bd;
+    }
+
+    /**
+     * Cria uma base de dados de teste completa a partir do script SQL {@value #SCRIPT_ESQUEMA} (S7-04) e
+     * põe o {@link DBConnection} a usá-la.
+     * <p>
+     * O script tem as mesmas tabelas, chaves e restrições da base de dados do ISEP (scripts de
+     * {@code DATABASE/}), por isso os testes de persistência apanham os mesmos erros (chave estrangeira,
+     * valor único, valores inválidos). A base de dados está só em memória e é apagada em {@link #fechar()}.
+     *
+     * @param nome nome da base de dados em memória (um por classe de teste)
+     * @return a base de dados de teste, já com as tabelas e os dados de referência
+     * @throws SQLException se o script falhar
+     */
+    public static BaseDadosH2 comEsquema(String nome) throws SQLException {
+        BaseDadosH2 bd = new BaseDadosH2(nome);
+        try {
+            bd.executarScriptDoEsquema();
+        } catch (SQLException | RuntimeException e) {
+            bd.fecharSemErro();
+            throw e;
+        }
+        return bd;
+    }
+
+    private void executarScriptDoEsquema() throws SQLException {
+        try (InputStream in = BaseDadosH2.class.getResourceAsStream(SCRIPT_ESQUEMA)) {
+            if (in == null) {
+                throw new IllegalStateException("Falta o script de teste " + SCRIPT_ESQUEMA
+                        + " em src/test/resources.");
+            }
+            try (Connection conn = DriverManager.getConnection(url);
+                 Reader script = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                RunScript.execute(conn, script);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void fecharSemErro() {
+        try {
+            fechar();
+        } catch (SQLException | IOException ignorado) {
+            // O erro importante é o do script; aqui só se tentou limpar.
+        }
     }
 
     /**
