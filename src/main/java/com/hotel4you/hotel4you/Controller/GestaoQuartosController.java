@@ -19,6 +19,7 @@ import com.hotel4you.hotel4you.Utils.Utils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -464,6 +465,22 @@ public class GestaoQuartosController {
      * @return o valor da vista em vigor (o configurado pelo gestor; o inicial se nunca foi alterado)
      * @throws com.hotel4you.hotel4you.DAO.DAOException se não for possível ler
      */
+    /**
+     * Os valores de todas as vistas de uma só vez (S7-05), para o ecrã calcular o preço por noite
+     * enquanto se escreve, sem ir à base de dados a cada tecla.
+     *
+     * @return o valor em vigor de cada vista
+     * @throws com.hotel4you.hotel4you.DAO.DAOException se não for possível ler
+     */
+    public Map<Vista, BigDecimal> consultarSuplementos() {
+        Map<Vista, BigDecimal> guardados = suplementoVistaDAO == null ? Map.of() : suplementoVistaDAO.listar();
+        Map<Vista, BigDecimal> valores = new EnumMap<>(Vista.class);
+        for (Vista vista : Vista.values()) {
+            valores.put(vista, guardados.getOrDefault(vista, vista.getSuplemento()));
+        }
+        return valores;
+    }
+
     public BigDecimal obterSuplemento(Vista vista) {
         if (suplementoVistaDAO == null) {
             return vista.getSuplemento();

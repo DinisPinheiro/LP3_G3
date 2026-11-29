@@ -5,6 +5,7 @@ import com.hotel4you.hotel4you.Model.Equipamento;
 import com.hotel4you.hotel4you.Model.Quarto;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -19,7 +20,6 @@ import javafx.util.StringConverter;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
  * (individual, duplo ou família), e vê os quartos livres nesse período. Só lê os campos e mostra
  * mensagens; as regras (disponibilidade, datas, permissões) estão no {@link GestaoReservasController}.
  * O botão Limpar cancela o que estava a ser preenchido.
+ * A consulta corre em segundo plano (S7-05), para o ecrã não bloquear numa rede lenta.
  */
 public class ConsultaDisponibilidadeViewController {
 
@@ -112,25 +113,26 @@ public class ConsultaDisponibilidadeViewController {
             mostrar("Datas inválidas. Escolha-as no calendário ou escreva-as no formato dd/mm/aaaa.", COR_ERRO);
             return;
         }
-        try {
-            List<Quarto> disponiveis = controller.consultarQuartosDisponiveis(
-                    campoTipo.getValue(), entrada.get(), saida.get());
-            tabelaQuartos.setItems(FXCollections.observableArrayList(disponiveis));
-            String tipo = campoTipo.getValue() == null ? "de qualquer tipo"
-                    : "do tipo " + campoTipo.getValue().getNome().toLowerCase();
-            String periodo = entrada.get().format(FORMATO_DATA) + " a " + saida.get().format(FORMATO_DATA)
-                    + " (" + ChronoUnit.DAYS.between(entrada.get(), saida.get()) + " noite(s))";
-            if (disponiveis.isEmpty()) {
-                mostrar("Não há quartos " + tipo + " disponíveis entre " + periodo + ".", COR_ERRO);
-            } else {
-                mostrar(disponiveis.size() + " quarto(s) " + tipo + " disponível(eis) entre " + periodo + ".",
-                        COR_NEUTRA);
-            }
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível consultar os quartos: " + e.getMessage(), COR_ERRO);
-        }
+        TipoQuarto tipoEscolhido = campoTipo.getValue();
+        mostrar("A consultar...", COR_NEUTRA);
+        SegundoPlano.executar("Quartos disponíveis",
+                () -> controller.consultarQuartosDisponiveis(tipoEscolhido, entrada.get(), saida.get()),
+                disponiveis -> {
+                    tabelaQuartos.setItems(FXCollections.observableArrayList(disponiveis));
+                    String tipo = tipoEscolhido == null ? "de qualquer tipo"
+                            : "do tipo " + tipoEscolhido.getNome().toLowerCase();
+                    String periodo = entrada.get().format(FORMATO_DATA) + " a " + saida.get().format(FORMATO_DATA)
+                            + " (" + ChronoUnit.DAYS.between(entrada.get(), saida.get()) + " noite(s))";
+                    if (disponiveis.isEmpty()) {
+                        mostrar("Não há quartos " + tipo + " disponíveis entre " + periodo + ".", COR_ERRO);
+                    } else {
+                        mostrar(disponiveis.size() + " quarto(s) " + tipo + " disponível(eis) entre " + periodo
+                                + ".", COR_NEUTRA);
+                    }
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível consultar os quartos: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Limpar": apaga as datas, o tipo e os resultados. */

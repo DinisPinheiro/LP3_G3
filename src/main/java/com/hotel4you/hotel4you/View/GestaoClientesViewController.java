@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.View;
 import com.hotel4you.hotel4you.Controller.GestaoClientesController;
 import com.hotel4you.hotel4you.Model.Cliente;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -18,6 +19,7 @@ import javafx.scene.control.TextField;
  * permissões) estão no {@link GestaoClientesController}. Enter passa ao campo seguinte e,
  * no último, regista; escrever "0" num campo e carregar Enter (ou o botão Cancelar) cancela o registo.
  * <p>
+ * S7-05: o registo e a lista correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class GestaoClientesViewController {
 
@@ -83,18 +85,21 @@ public class GestaoClientesViewController {
             onCancelar();
             return;
         }
-        try {
-            Cliente cliente = controller.registarCliente(
-                    campoNome.getText(), campoDocumento.getText(), campoContacto.getText());
-            mostrar("Cliente registado: " + cliente.getNome() + ".", COR_SUCESSO);
-            limparFormulario();
-            paginador.recarregar();
-            campoNome.requestFocus();
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível registar o cliente: " + e.getMessage(), COR_ERRO);
-        }
+        String nome = campoNome.getText();
+        String documento = campoDocumento.getText();
+        String contacto = campoContacto.getText();
+        mostrar("A registar...", COR_NEUTRA);
+        SegundoPlano.gravar(labelMensagem, "Registar cliente",
+                () -> controller.registarCliente(nome, documento, contacto),
+                cliente -> {
+                    mostrar("Cliente registado: " + cliente.getNome() + ".", COR_SUCESSO);
+                    limparFormulario();
+                    paginador.recarregar();
+                    campoNome.requestFocus();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível registar o cliente: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Cancelar": limpa o formulário. */

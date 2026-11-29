@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.Cliente;
+import com.hotel4you.hotel4you.Model.Pagina;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -110,10 +111,43 @@ public class ClienteDAOSQL implements ClienteDAO {
         if (pagina < 0 || tamanho < 1) {
             throw new IllegalArgumentException("Página inválida.");
         }
+        try (Connection conn = DBConnection.getConnection()) {
+            return listarPagina(conn, pesquisa, pagina, tamanho);
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar os clientes.", e);
+        }
+    }
+
+    @Override
+    public int contar(String pesquisa) {
+        try (Connection conn = DBConnection.getConnection()) {
+            return contar(conn, pesquisa);
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível contar os clientes.", e);
+        }
+    }
+
+    /** Conta e lê a página na mesma ligação (S7-05): uma só ida ao servidor por pesquisa. */
+    @Override
+    public Pagina<Cliente> lerPagina(String pesquisa, int pagina, int tamanho) {
+        if (tamanho < 1) {
+            throw new IllegalArgumentException("Página inválida.");
+        }
+        try (Connection conn = DBConnection.getConnection()) {
+            int total = contar(conn, pesquisa);
+            int numero = ClienteDAO.numeroValido(pagina, tamanho, total);
+            List<Cliente> clientes = total == 0 ? List.of() : listarPagina(conn, pesquisa, numero, tamanho);
+            return new Pagina<>(clientes, numero, tamanho, total);
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar os clientes.", e);
+        }
+    }
+
+    private static List<Cliente> listarPagina(Connection conn, String pesquisa, int pagina, int tamanho)
+            throws SQLException {
         String sql = "SELECT " + COLUNAS + " FROM dbo.Cliente" + filtro(pesquisa)
                 + " ORDER BY Nome, IdCliente OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = preencherFiltro(ps, pesquisa);
             ps.setInt(i++, pagina * tamanho);
             ps.setInt(i, tamanho);
@@ -124,22 +158,16 @@ public class ClienteDAOSQL implements ClienteDAO {
                 }
             }
             return lista;
-        } catch (SQLException e) {
-            throw new DAOException("Não foi possível consultar os clientes.", e);
         }
     }
 
-    @Override
-    public int contar(String pesquisa) {
+    private static int contar(Connection conn, String pesquisa) throws SQLException {
         String sql = "SELECT COUNT(*) FROM dbo.Cliente" + filtro(pesquisa);
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             preencherFiltro(ps, pesquisa);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) : 0;
             }
-        } catch (SQLException e) {
-            throw new DAOException("Não foi possível contar os clientes.", e);
         }
     }
 

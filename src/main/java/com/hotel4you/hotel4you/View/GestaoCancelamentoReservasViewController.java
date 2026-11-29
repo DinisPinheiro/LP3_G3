@@ -4,7 +4,9 @@ import com.hotel4you.hotel4you.Controller.GestaoReservasController;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
+import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
@@ -15,11 +17,19 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.util.Duration;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * ViewController do ecrã de cancelamento e eliminação de reservas
+ * ({@code GestaoCancelamentoReservasView.fxml}).
+ * <p>
+ * S7-05: a lista, o cancelamento e a eliminação correm em segundo plano, para o ecrã não bloquear numa
+ * rede lenta. A pesquisa espera 300 ms depois da última tecla antes de ir à base de dados.
+ */
 public class GestaoCancelamentoReservasViewController {
 
     private static final String COR_ERRO = "-fx-text-fill: #b03a2e;";
@@ -32,6 +42,10 @@ public class GestaoCancelamentoReservasViewController {
     // Paginação
     private int pagina = 1;
     private final int TAMANHO_PAGINA = 10;
+    /** Espera depois da última tecla na pesquisa (S7-05). */
+    private final PauseTransition esperaPesquisa = new PauseTransition(Duration.millis(300));
+    /** Número do último pedido da lista; respostas de pedidos mais antigos são ignoradas. */
+    private int ultimoPedido = 0;
 
     @FXML
     private TextField campoPesquisa;
@@ -70,9 +84,11 @@ public class GestaoCancelamentoReservasViewController {
                 });
 
         // Quando pesquisa, volta à primeira página.
+        // Só pesquisa quando o utilizador para de escrever (S7-05).
+        esperaPesquisa.setOnFinished(evento -> atualizarLista());
         campoPesquisa.textProperty().addListener((observavel, antigo, novo) -> {
                     pagina = 1;
-                    atualizarLista();
+                    esperaPesquisa.playFromStart();
                 });
 
         boolean gestor = controller.podeApagarReservas();
@@ -102,19 +118,18 @@ public class GestaoCancelamentoReservasViewController {
             mostrar("Cancelamento anulado.", COR_NEUTRA);
             return;
         }
-        try {
-            controller.cancelarReserva(reserva.getId());
-            mostrar("Reserva n.º " + reserva.getId() + " cancelada. O " + reserva.getQuarto() + " ficou disponível entre " + reserva.getDataEntrada().format(FORMATO_DATA) + " e " + reserva.getDataSaida().format(FORMATO_DATA) + ".", COR_SUCESSO);
-            atualizarLista();
-        }
-
-        catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
-
-        catch (RuntimeException e) {
-            mostrar("Não foi possível cancelar a reserva: " + e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Cancelar reserva",
+                () -> {
+                    controller.cancelarReserva(reserva.getId());
+                    return null;
+                },
+                semResultado -> {
+                    mostrar("Reserva n.º " + reserva.getId() + " cancelada. O " + reserva.getQuarto() + " ficou disponível entre " + reserva.getDataEntrada().format(FORMATO_DATA) + " e " + reserva.getDataSaida().format(FORMATO_DATA) + ".", COR_SUCESSO);
+                    atualizarLista();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível cancelar a reserva: " + erro.getMessage(), COR_ERRO));
     }
 
     // Apagar reserva
@@ -132,19 +147,18 @@ public class GestaoCancelamentoReservasViewController {
             mostrar("Eliminação anulada.", COR_NEUTRA);
             return;
         }
-        try {
-            controller.apagarReserva(reserva.getId());
-            mostrar("Registo da reserva n.º " + reserva.getId() + " apagado.", COR_SUCESSO);
-            atualizarLista();
-        }
-
-        catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
-
-        catch (RuntimeException e) {
-            mostrar("Não foi possível apagar a reserva: " + e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Apagar reserva",
+                () -> {
+                    controller.apagarReserva(reserva.getId());
+                    return null;
+                },
+                semResultado -> {
+                    mostrar("Registo da reserva n.º " + reserva.getId() + " apagado.", COR_SUCESSO);
+                    atualizarLista();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível apagar a reserva: " + erro.getMessage(), COR_ERRO));
     }
 
     // Voltar ao menu
@@ -164,44 +178,54 @@ public class GestaoCancelamentoReservasViewController {
         return alerta.showAndWait().filter(botao -> botao == sim).isPresent();
     }
 
-    // Atualiza a lista com paginação
+    // Atualiza a lista com paginação (a consulta corre em segundo plano)
     private void atualizarLista() {
-        try {
+        esperaPesquisa.stop();
+        int pedido = ++ultimoPedido;
+        String pesquisa = campoPesquisa.getText();
+        labelPagina.setText("A carregar...");
+        SegundoPlano.executar("Reservas para cancelar", () -> controller.consultarReservas(pesquisa),
+                reservas -> {
+                    if (pedido == ultimoPedido) {
+                        mostrarPagina(reservas);
+                    }
+                },
+                erro -> {
+                    if (pedido == ultimoPedido) {
+                        labelPagina.setText("");
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
+    }
 
-            List<Reserva> reservas = controller.consultarReservas(campoPesquisa.getText());
+    private void mostrarPagina(List<Reserva> reservas) {
+        int totalReservas = reservas.size();
+        int totalPaginas = (totalReservas + TAMANHO_PAGINA - 1) / TAMANHO_PAGINA;
 
-            int totalReservas = reservas.size();
-            int totalPaginas = (totalReservas + TAMANHO_PAGINA - 1) / TAMANHO_PAGINA;
-
-            if (totalPaginas == 0) {
-                totalPaginas = 1;
-            }
-
-            if (pagina > totalPaginas) {
-                pagina = totalPaginas;
-            }
-
-            int inicio = (pagina - 1) * TAMANHO_PAGINA;
-            int fim = inicio + TAMANHO_PAGINA;
-            if (fim > totalReservas) {
-                fim = totalReservas;
-            }
-
-            List<Reserva> reservasPagina = new ArrayList<>();
-
-            for (int i = inicio; i < fim; i++) {
-                reservasPagina.add(reservas.get(i));
-            }
-
-            listaReservas.setItems(FXCollections.observableArrayList(reservasPagina));
-            labelPagina.setText("Página " + pagina + " de " + totalPaginas + " (" + totalReservas + " reservas)");
-            botaoAnterior.setDisable(pagina <= 1);
-            botaoSeguinte.setDisable(pagina >= totalPaginas);
+        if (totalPaginas == 0) {
+            totalPaginas = 1;
         }
 
-        catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
+        if (pagina > totalPaginas) {
+            pagina = totalPaginas;
         }
+
+        int inicio = (pagina - 1) * TAMANHO_PAGINA;
+        int fim = inicio + TAMANHO_PAGINA;
+        if (fim > totalReservas) {
+            fim = totalReservas;
+        }
+
+        List<Reserva> reservasPagina = new ArrayList<>();
+
+        for (int i = inicio; i < fim; i++) {
+            reservasPagina.add(reservas.get(i));
+        }
+
+        listaReservas.setItems(FXCollections.observableArrayList(reservasPagina));
+        labelPagina.setText("Página " + pagina + " de " + totalPaginas + " (" + totalReservas + " reservas)");
+        botaoAnterior.setDisable(pagina <= 1);
+        botaoSeguinte.setDisable(pagina >= totalPaginas);
     }
 
     // Página anterior

@@ -7,6 +7,7 @@ import com.hotel4you.hotel4you.Model.Equipamento;
 import com.hotel4you.hotel4you.Model.ProdutoQuarto;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -33,6 +34,8 @@ import java.util.Set;
  * O gestor escolhe um tipo (individual, duplo ou família) e define o preço base e os equipamentos dos
  * quartos desse tipo. Os quartos herdam esta configuração; os que têm exceções não mudam. Só lê os campos e
  * mostra mensagens; as regras estão no {@link GestaoQuartosController}.
+ * <p>
+ * S7-05: as leituras e a gravação correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class ConfiguracaoTipoQuartoViewController {
 
@@ -82,7 +85,7 @@ public class ConfiguracaoTipoQuartoViewController {
                 return null;
             }
         });
-        campoTipo.setOnAction(evento -> carregarTipo());
+        campoTipo.setOnAction(evento -> carregarTipo(() -> labelMensagem.setText("")));
         listaProdutos.setItems(produtosEscolhidos);
         listaProdutos.setCellFactory(lista -> new ListCell<ProdutoQuarto>() {
             @Override
@@ -104,13 +107,16 @@ public class ConfiguracaoTipoQuartoViewController {
                 return null;
             }
         });
-        try {
-            atualizarEquipamentos(new HashSet<>());
-            campoProdutoStock.setItems(FXCollections.observableArrayList(controller.consultarProdutosStock()));
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
-        labelEstado.setText("Escolha um tipo de quarto.");
+        labelEstado.setText("A carregar...");
+        SegundoPlano.executar("Equipamentos e produtos (tipos de quarto)", controller::consultarEquipamentos,
+                equipamentos -> {
+                    atualizarEquipamentos(equipamentos, new HashSet<>());
+                    labelEstado.setText("Escolha um tipo de quarto.");
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
+        SegundoPlano.executar("Produtos do stock (tipos de quarto)", controller::consultarProdutosStock,
+                produtos -> campoProdutoStock.setItems(FXCollections.observableArrayList(produtos)),
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Guardar configuração do tipo". */
@@ -126,19 +132,17 @@ public class ConfiguracaoTipoQuartoViewController {
             mostrar("Preço base inválido. Use um número, por exemplo 60,00.", COR_ERRO);
             return;
         }
-        try {
-            int alterados = controller.guardarConfiguracaoTipo(tipo, preco.get(), equipamentosMarcados(),
-                    new ArrayList<>(produtosEscolhidos));
-            carregarTipo();
-            mostrar("Configuração do tipo " + tipo.getNome() + " guardada. "
-                    + (alterados == 0 ? "Nenhum quarto mudou."
-                    : alterados + (alterados == 1 ? " quarto herdou" : " quartos herdaram") + " a configuração nova.")
-                    + " Os quartos com exceções não mudam.", COR_SUCESSO);
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível guardar a configuração: " + e.getMessage(), COR_ERRO);
-        }
+        List<Equipamento> equipamentos = equipamentosMarcados();
+        List<ProdutoQuarto> produtos = new ArrayList<>(produtosEscolhidos);
+        SegundoPlano.gravar(labelMensagem, "Guardar configuração do tipo",
+                () -> controller.guardarConfiguracaoTipo(tipo, preco.get(), equipamentos, produtos),
+                alterados -> carregarTipo(() -> mostrar("Configuração do tipo " + tipo.getNome() + " guardada. "
+                        + (alterados == 0 ? "Nenhum quarto mudou."
+                        : alterados + (alterados == 1 ? " quarto herdou" : " quartos herdaram") + " a configuração nova.")
+                        + " Os quartos com exceções não mudam.", COR_SUCESSO)),
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível guardar a configuração: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Pôr no tipo": junta o produto do stock à configuração (se já lá estiver, muda a quantidade). */
@@ -178,36 +182,42 @@ public class ConfiguracaoTipoQuartoViewController {
         Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
     }
 
-    /** Mostra no formulário a configuração guardada do tipo escolhido (ou limpa-o se ainda não existe). */
-    private void carregarTipo() {
+    /**
+     * Lê em segundo plano a configuração guardada do tipo escolhido e mostra-a no formulário (ou limpa-o se
+     * ainda não existe). Depois corre {@code depois}.
+     */
+    private void carregarTipo(Runnable depois) {
         TipoQuarto tipo = campoTipo.getValue();
         if (tipo == null) {
             return;
         }
-        try {
-            Optional<ConfiguracaoTipoQuarto> configuracao = controller.consultarConfiguracaoTipo(tipo);
-            Set<Integer> ids = new HashSet<>();
-            if (configuracao.isPresent()) {
-                campoPreco.setText(configuracao.get().getPrecoBase().toPlainString().replace('.', ','));
-                configuracao.get().getEquipamentos().forEach(equipamento -> ids.add(equipamento.getId()));
-                produtosEscolhidos.setAll(configuracao.get().getProdutos());
-                labelEstado.setText("Configuração do tipo " + tipo.getNome() + " (os quartos deste tipo herdam-na).");
-            } else {
-                campoPreco.clear();
-                produtosEscolhidos.clear();
-                labelEstado.setText("O tipo " + tipo.getNome() + " ainda não tem configuração.");
-            }
-            marcarEquipamentos(ids);
-            labelMensagem.setText("");
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.executar("Configuração do tipo de quarto", () -> controller.consultarConfiguracaoTipo(tipo),
+                configuracao -> {
+                    mostrarConfiguracao(tipo, configuracao);
+                    depois.run();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
-    private void atualizarEquipamentos(Set<Integer> marcados) {
+    private void mostrarConfiguracao(TipoQuarto tipo, Optional<ConfiguracaoTipoQuarto> configuracao) {
+        Set<Integer> ids = new HashSet<>();
+        if (configuracao.isPresent()) {
+            campoPreco.setText(configuracao.get().getPrecoBase().toPlainString().replace('.', ','));
+            configuracao.get().getEquipamentos().forEach(equipamento -> ids.add(equipamento.getId()));
+            produtosEscolhidos.setAll(configuracao.get().getProdutos());
+            labelEstado.setText("Configuração do tipo " + tipo.getNome() + " (os quartos deste tipo herdam-na).");
+        } else {
+            campoPreco.clear();
+            produtosEscolhidos.clear();
+            labelEstado.setText("O tipo " + tipo.getNome() + " ainda não tem configuração.");
+        }
+        marcarEquipamentos(ids);
+    }
+
+    private void atualizarEquipamentos(List<Equipamento> catalogo, Set<Integer> marcados) {
         caixasEquipamentos.clear();
         caixaEquipamentos.getChildren().clear();
-        for (Equipamento equipamento : controller.consultarEquipamentos()) {
+        for (Equipamento equipamento : catalogo) {
             CheckBox caixa = new CheckBox(equipamento.getNome());
             caixa.setUserData(equipamento);
             caixa.setSelected(marcados.contains(equipamento.getId()));

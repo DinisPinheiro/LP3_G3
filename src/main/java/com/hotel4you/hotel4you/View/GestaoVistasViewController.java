@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.View;
 import com.hotel4you.hotel4you.Controller.GestaoVistasController;
 import com.hotel4you.hotel4you.Model.enums.Vista;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -22,6 +23,7 @@ import java.util.Optional;
  * O gestor escolhe a vista (mar ou montanha) na lista, escreve o novo valor e guarda. Só lê o campo e
  * mostra mensagens; as regras e a permissão estão no {@link GestaoVistasController}.
  * <p>
+ * S7-05: a leitura e a gravação correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class GestaoVistasViewController {
 
@@ -66,7 +68,7 @@ public class GestaoVistasViewController {
                 labelModo.setText("A editar: " + nova.getNome());
             }
         });
-        atualizarLista();
+        atualizarLista(() -> { });
         labelModo.setText("Escolha uma vista");
     }
 
@@ -83,16 +85,18 @@ public class GestaoVistasViewController {
             mostrar("Valor inválido. Use um número, por exemplo 20,00.", COR_ERRO);
             return;
         }
-        try {
-            controller.editarValor(vista, valor.get());
-            atualizarLista();
-            listaVistas.getSelectionModel().select(vista);
-            mostrar(vista.getNome() + " guardada.", COR_SUCESSO);
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível guardar: " + e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Guardar valor da vista",
+                () -> {
+                    controller.editarValor(vista, valor.get());
+                    return null;
+                },
+                semResultado -> atualizarLista(() -> {
+                    listaVistas.getSelectionModel().select(vista);
+                    mostrar(vista.getNome() + " guardada.", COR_SUCESSO);
+                }),
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível guardar: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Voltar ao menu". */
@@ -101,13 +105,15 @@ public class GestaoVistasViewController {
         Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
     }
 
-    private void atualizarLista() {
-        try {
-            valores = controller.consultarValores();
-            listaVistas.setItems(FXCollections.observableArrayList(valores.keySet()));
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+    /** Lê os valores em segundo plano, mostra-os e depois corre {@code depois}. */
+    private void atualizarLista(Runnable depois) {
+        SegundoPlano.executar("Valores das vistas", controller::consultarValores,
+                lidos -> {
+                    valores = lidos;
+                    listaVistas.setItems(FXCollections.observableArrayList(valores.keySet()));
+                    depois.run();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     private void mostrar(String texto, String estilo) {

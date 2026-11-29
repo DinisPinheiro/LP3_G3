@@ -1,16 +1,20 @@
 package com.hotel4you.hotel4you.DAO.db;
 
 import com.hotel4you.hotel4you.DAO.DAOException;
+import com.hotel4you.hotel4you.DAO.LigacaoIndisponivelException;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
@@ -21,8 +25,15 @@ import java.security.Security;
  * Única classe que abre ligações à base de dados Hotel4You (SQL Server do ISEP).
  * <p>
  * Cada operação de um DAO pede uma ligação com {@link #getConnection()} e fecha-a no fim com
- * try-with-resources. Como abrir uma ligação ao servidor do ISEP demora (rede + TLS + login), cada
- * operação deve abrir uma só ligação e fazer nela todas as consultas de que precisa (S6-01).
+ * try-with-resources. Cada operação deve pedir uma só ligação e fazer nela todas as consultas de que
+ * precisa (S6-01).
+ * <p>
+ * S7-05: abrir uma ligação ao servidor do ISEP obriga a várias viagens pela rede (TCP + TLS + login),
+ * o que em dados móveis pode levar mais de um segundo. Por isso as ligações vêm de um pool
+ * ({@link PoolLigacoes}): o {@code close()} do DAO devolve a ligação ao pool e a operação seguinte
+ * reutiliza-a. Há também limites de tempo (login, consulta e rede), para que uma rede que deixou de
+ * responder dê um erro claro em vez de deixar a aplicação à espera para sempre.
+ * <p>
  * A configuração vem de {@code db.properties} (na raiz do projeto) ou de variáveis de ambiente
  * {@code HOTEL4YOU_DB_*}; não há credenciais no código.
  */
@@ -36,10 +47,34 @@ public final class DBConnection {
     private static final String PREFIXO_AMBIENTE = "HOTEL4YOU_DB_";
     private static final Logger LOG = Logger.getLogger(DBConnection.class.getName());
 
-    private static volatile Properties configuracao;
+    /** Segundos à espera do login ao servidor (pode ser mudado com db.loginTimeout). */
+    static final int LOGIN_TIMEOUT_SEGUNDOS = 10;
+    /** Segundos à espera de uma consulta antes de a cancelar (db.queryTimeout). */
+    static final int QUERY_TIMEOUT_SEGUNDOS = 30;
+    /** Milissegundos sem nenhuma resposta da rede antes de desistir (db.socketTimeout); maior que o da consulta. */
+    static final int SOCKET_TIMEOUT_MS = 45_000;
+    /** Ligações paradas que o pool guarda (db.pool.max). */
+    static final int POOL_MAX = 3;
 
-    /** Ligações abertas desde o arranque (usado nas medições e nos testes da S6-01). */
+    private static volatile Properties configuracao;
+    private static volatile PoolLigacoes pool;
+
+    /** Ligações pedidas pelos DAO desde o arranque (usado nas medições e nos testes da S6-01). */
     private static final AtomicInteger TOTAL_LIGACOES = new AtomicInteger();
+
+    /** Tempo gasto a obter ligações na operação em curso nesta thread (medições da S7-05). */
+    private static final ThreadLocal<long[]> MEDICAO = new ThreadLocal<>();
+
+    /**
+     * Resultado de uma medição: quanto tempo se gastou a obter ligações e quantas foram abertas de novo
+     * ou reutilizadas do pool.
+     *
+     * @param msLigacao     milissegundos gastos a obter ligações (abrir ou testar)
+     * @param novas         ligações abertas ao servidor
+     * @param reutilizadas  ligações que vieram do pool
+     */
+    public record Medicao(long msLigacao, int novas, int reutilizadas) {
+    }
 
     static {
         // Servidor do ISEP antigo: só negoceia TLS 1.0/1.1, que o Java 17 desativa por omissão.
@@ -60,32 +95,158 @@ public final class DBConnection {
      * @throws DAOException se a configuração estiver em falta ou não for possível ligar
      */
     public static Connection getConnection() {
-        Properties cfg = configuracao();
-        String url = construirUrl(cfg);
-        String utilizador = valor(cfg, "user", null);
-        String password = valor(cfg, "password", null);
+        PoolLigacoes atual = pool();
+        long inicio = System.nanoTime();
         try {
-            Connection ligacao = utilizador == null
-                    ? DriverManager.getConnection(url)
-                    : DriverManager.getConnection(url, utilizador, password == null ? "" : password);
+            Connection ligacao = atual.obter();
             TOTAL_LIGACOES.incrementAndGet();
+            registarNaMedicao(inicio, atual.ultimaFoiNova());
             return ligacao;
         } catch (SQLException e) {
+            registarNaMedicao(inicio, false);
             LOG.log(Level.WARNING, "Falha ao ligar à base de dados", e);
-            throw new DAOException("Não foi possível ligar à base de dados Hotel4You. Confirme que tem ligação "
-                    + "à rede, que os scripts da pasta DATABASE foram executados e que o "
+            throw new LigacaoIndisponivelException("Não foi possível ligar à base de dados Hotel4You. Confirme que "
+                    + "tem ligação à rede, que os scripts da pasta DATABASE foram executados e que o "
                     + "utilizador e a palavra-chave em '" + FICHEIRO_PREDEFINIDO + "' estão corretos.", e);
         }
     }
 
     /**
-     * Número de ligações abertas desde o arranque da aplicação. Serve para medir quantas ligações
-     * uma operação abre (por exemplo, listar uma página de reservas deve abrir só uma).
+     * Número de ligações pedidas pelos DAO desde o arranque da aplicação (vindas do pool ou novas).
+     * Serve para medir quantas ligações uma operação usa (por exemplo, listar uma página de reservas
+     * deve usar só uma).
      *
-     * @return total de ligações abertas com sucesso por {@link #getConnection()}
+     * @return total de ligações dadas por {@link #getConnection()}
      */
     public static int totalLigacoes() {
         return TOTAL_LIGACOES.get();
+    }
+
+    /** @return ligações abertas ao servidor pelo pool atual (cada uma custou TCP + TLS + login) */
+    public static int ligacoesAbertasAoServidor() {
+        return pool().abertasAoServidor();
+    }
+
+    /** @return ligações que o pool atual deu sem abrir uma nova */
+    public static int ligacoesReutilizadas() {
+        return pool().reutilizadas();
+    }
+
+    /** @return ligações dadas aos DAO e ainda não fechadas (no fim de cada operação deve ser 0) */
+    public static int ligacoesEmUso() {
+        return pool().emUso();
+    }
+
+    /** @return ligações paradas guardadas no pool, prontas a reutilizar */
+    public static int ligacoesGuardadas() {
+        return pool().inativas();
+    }
+
+    /**
+     * Fecha todas as ligações guardadas no pool. Chamado ao fechar a aplicação. Se depois disso for
+     * pedida outra ligação, é criado um pool novo.
+     */
+    public static void fecharTodas() {
+        synchronized (DBConnection.class) {
+            PoolLigacoes atual = pool;
+            pool = null;
+            if (atual != null) {
+                atual.fecharTodas();
+            }
+        }
+    }
+
+    /** Começa a medir, nesta thread, o tempo gasto a obter ligações (usado pelo {@code SegundoPlano}). */
+    public static void iniciarMedicao() {
+        MEDICAO.set(new long[3]);
+    }
+
+    /**
+     * Termina a medição começada com {@link #iniciarMedicao()} nesta thread.
+     *
+     * @return tempo gasto a obter ligações e quantas foram novas ou reutilizadas
+     */
+    public static Medicao terminarMedicao() {
+        long[] dados = MEDICAO.get();
+        MEDICAO.remove();
+        if (dados == null) {
+            return new Medicao(0, 0, 0);
+        }
+        return new Medicao(dados[0] / 1_000_000, (int) dados[1], (int) dados[2]);
+    }
+
+    /**
+     * Nome da rede usada nas medições (db.rede no {@code db.properties}, ex.: "casa", "ISEP" ou
+     * "dados móveis"). Serve só para identificar as linhas do registo de tempos.
+     *
+     * @return nome da rede, ou "não indicada"
+     */
+    public static String rede() {
+        return valor(configuracao(), "rede", "não indicada");
+    }
+
+    /**
+     * Diz se um erro foi causado pela rede ou pelo servidor não responder (sem ligação, ligação caída,
+     * tempo esgotado), e não por um erro nos dados. Nestes casos a operação pode ser repetida.
+     *
+     * @param erro erro a analisar (são vistas também as causas)
+     * @return {@code true} se for uma falha de ligação ou de tempo
+     */
+    public static boolean eFalhaDeLigacao(Throwable erro) {
+        for (Throwable causa = erro; causa != null; causa = causa.getCause()) {
+            if (causa instanceof LigacaoIndisponivelException
+                    || causa instanceof SQLTimeoutException
+                    || causa instanceof SocketTimeoutException
+                    || causa instanceof SocketException) {
+                return true;
+            }
+            if (causa instanceof SQLException sql && sql.getSQLState() != null) {
+                String estado = sql.getSQLState();
+                // 08xxx = falha na ligação; HY008/HYT00/HYT01 = consulta cancelada por tempo esgotado.
+                if (estado.startsWith("08") || estado.equals("HY008") || estado.startsWith("HYT0")) {
+                    return true;
+                }
+            }
+            if (causa.getCause() == causa) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private static void registarNaMedicao(long inicio, boolean nova) {
+        long[] dados = MEDICAO.get();
+        if (dados != null) {
+            dados[0] += System.nanoTime() - inicio;
+            dados[nova ? 1 : 2]++;
+        }
+    }
+
+    private static PoolLigacoes pool() {
+        PoolLigacoes atual = pool;
+        if (atual == null) {
+            synchronized (DBConnection.class) {
+                if (pool == null) {
+                    pool = criarPool(configuracao());
+                }
+                atual = pool;
+            }
+        }
+        return atual;
+    }
+
+    private static PoolLigacoes criarPool(Properties cfg) {
+        int maximo = inteiro(cfg, "pool.max", POOL_MAX);
+        int queryTimeout = inteiro(cfg, "queryTimeout", QUERY_TIMEOUT_SEGUNDOS);
+        return new PoolLigacoes(() -> {
+            // Lido a cada abertura: se a configuração estiver errada, o erro aparece ao ligar.
+            String url = construirUrl(cfg);
+            String utilizador = valor(cfg, "user", null);
+            String password = valor(cfg, "password", null);
+            return utilizador == null
+                    ? DriverManager.getConnection(url)
+                    : DriverManager.getConnection(url, utilizador, password == null ? "" : password);
+        }, maximo, queryTimeout);
     }
 
     /**
@@ -103,9 +264,15 @@ public final class DBConnection {
         }
     }
 
-    /** Esquece a configuração já lida, para ser lida de novo na próxima ligação (usado nos testes). */
+    /**
+     * Esquece a configuração já lida e fecha as ligações guardadas, para que a próxima ligação use a
+     * configuração nova (usado nos testes).
+     */
     public static void recarregarConfiguracao() {
-        configuracao = null;
+        synchronized (DBConnection.class) {
+            configuracao = null;
+            fecharTodas();
+        }
     }
 
     private static Properties configuracao() {
@@ -134,7 +301,7 @@ public final class DBConnection {
         return props;
     }
 
-    private static String construirUrl(Properties cfg) {
+    static String construirUrl(Properties cfg) {
         String urlCompleta = valor(cfg, "url", null);
         if (urlCompleta != null) {
             return urlCompleta;
@@ -147,7 +314,21 @@ public final class DBConnection {
                 + ";databaseName=" + valor(cfg, "name", "Hotel4You")
                 + ";encrypt=" + valor(cfg, "encrypt", "true")
                 + ";trustServerCertificate=" + valor(cfg, "trustServerCertificate", "true")
-                + ";loginTimeout=5;";
+                + ";loginTimeout=" + inteiro(cfg, "loginTimeout", LOGIN_TIMEOUT_SEGUNDOS)
+                + ";socketTimeout=" + inteiro(cfg, "socketTimeout", SOCKET_TIMEOUT_MS) + ";";
+    }
+
+    private static int inteiro(Properties cfg, String chave, int porOmissao) {
+        String texto = valor(cfg, chave, null);
+        if (texto == null) {
+            return porOmissao;
+        }
+        try {
+            return Integer.parseInt(texto);
+        } catch (NumberFormatException e) {
+            throw new DAOException("O valor de db." + chave + " em '" + FICHEIRO_PREDEFINIDO
+                    + "' tem de ser um número inteiro.");
+        }
     }
 
     /** Variável de ambiente, senão ficheiro, senão valor por omissão. Valores em branco contam como em falta. */
