@@ -1,0 +1,8 @@
+db.host=ctespbd.dei.isep.ipp.pt
+db.port=1433
+db.name=2026_LP3_FEIRA_G3
+db.user=PREENCHER
+db.password=PREENCHER
+
+db.encrypt=true
+db.trustServerCertificate=true
