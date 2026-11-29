@@ -67,6 +67,7 @@ public class Utilizador {
      *   <li>Rececionista: apenas pisos 0 e 1 (enunciado);</li>
      *   <li>Empresa de restauração: apenas o piso 1 (cozinha/restaurante);</li>
      *   <li>Fornecedor: apenas o piso -1 (armazém). <i>Assunção: o enunciado não o especifica.</i></li>
+     *   <li>Funcionário: pisos 1, 2 e 3 (restaurante, cozinha e quartos).</li>
      * </ul>
      *
      * @param piso número do piso
@@ -81,6 +82,7 @@ public class Utilizador {
             case RECECIONISTA -> piso == Constantes.PISO_RECECAO || piso == Constantes.PISO_RESTAURANTE_PISCINA;
             case EMPRESA_RESTAURACAO -> piso == Constantes.PISO_RESTAURANTE_PISCINA;
             case FORNECEDOR -> piso == Constantes.PISO_GARAGEM_ARMAZEM;
+            case FUNCIONARIO -> piso >= Constantes.PISO_RESTAURANTE_PISCINA;
         };
     }
 

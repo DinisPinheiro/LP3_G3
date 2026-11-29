@@ -33,8 +33,13 @@ class CartaoMagneticoFuncionarioTest {
     }
 
     @Test
-    void cartaoMestreNaoPodeTerDono() {
-        assertThrows(IllegalArgumentException.class, () -> new CartaoMagnetico(1, 1, true, true, 5));
+    void cartaoMestreEODoGestorETemDono() {
+        CartaoMagnetico mestre = new CartaoMagnetico(1, 1, true, true, 5);
+
+        assertTrue(mestre.isMestre());
+        assertTrue(mestre.isDeFuncionario());
+        assertEquals(5, mestre.getIdUtilizador());
+        assertEquals("Cartão 1 (mestre)", mestre.toString());
     }
 
     @Test

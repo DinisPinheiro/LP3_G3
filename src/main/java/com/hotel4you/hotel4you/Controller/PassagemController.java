@@ -24,8 +24,8 @@ import java.util.Objects;
  * Picagem de cartões e consulta das passagens (S6-06).
  * <p>
  * A picagem ({@link #picar}) <b>não exige sessão</b>: é feita na janela que abre antes do login, por
- * clientes, funcionários e pelo cartão mestre. Quem é o dono do cartão decide as regras:
- * mestre, funcionário (pelo perfil) ou cliente (reserva em check-in e NIF). As regras em si estão em
+ * clientes e funcionários. Quem é o dono do cartão decide as regras: funcionário (pela profissão; o
+ * gestor tem o cartão mestre, que abre tudo) ou cliente (reserva em check-in e NIF). As regras em si estão em
  * {@link PoliticaAcesso}; aqui só se reúnem os dados. Só se grava a passagem se o acesso for permitido.
  * <p>
  * A consulta das passagens por cartão, quarto e local é só do gestor.
@@ -88,13 +88,14 @@ public class PassagemController {
         Quarto quarto = local.isQuarto() ? procurarQuarto(numeroQuarto) : null;
 
         PoliticaAcesso.Decisao decisao;
-        if (cartao.isMestre()) {
-            decisao = PoliticaAcesso.paraMestre(cartao, local);
-        } else if (cartao.isDeFuncionario()) {
+        if (cartao.isDeFuncionario()) {
+            // Cartão de um funcionário (o do gestor é o cartão mestre): decide a profissão do dono.
             Utilizador funcionario = utilizadorDAO.procurarPorId(cartao.getIdUtilizador())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "O cartão não está associado a um funcionário válido."));
             decisao = PoliticaAcesso.paraFuncionario(cartao, funcionario, local, quarto);
+        } else if (cartao.isMestre()) {
+            decisao = PoliticaAcesso.paraMestre(cartao, local);
         } else {
             if (nif == null || nif.isBlank()) {
                 throw new IllegalArgumentException("Indique o NIF do titular do cartão.");

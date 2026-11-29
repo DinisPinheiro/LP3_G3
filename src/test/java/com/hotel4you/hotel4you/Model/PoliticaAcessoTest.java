@@ -74,11 +74,8 @@ class PoliticaAcessoTest {
     }
 
     @Test
-    void rececionistaSoAcedeAosPisosZeroEUm() {
-        Set<String> esperados = Set.of(LocalHotel.RECECAO, LocalHotel.BAR, LocalHotel.CONFERENCIAS,
-                LocalHotel.RESTAURANTE, LocalHotel.PISCINA, LocalHotel.COZINHA);
-
-        assertEquals(esperados, locaisPermitidos(funcionario(Perfil.RECECIONISTA)));
+    void rececionistaSoAcedeARececao() {
+        assertEquals(Set.of(LocalHotel.RECECAO), locaisPermitidos(funcionario(Perfil.RECECIONISTA)));
     }
 
     @Test
@@ -90,21 +87,65 @@ class PoliticaAcessoTest {
     }
 
     @Test
-    void restauracaoSoAcedeACozinhaERestaurante() {
-        Utilizador restauracao = funcionario(Perfil.EMPRESA_RESTAURACAO);
+    void cozinheiroAcedeAoBarACozinhaEAoRestaurante() {
+        Utilizador cozinheiro = funcionario(Perfil.EMPRESA_RESTAURACAO);
 
-        assertEquals(Set.of(LocalHotel.COZINHA, LocalHotel.RESTAURANTE), locaisPermitidos(restauracao));
+        assertEquals(Set.of(LocalHotel.BAR, LocalHotel.COZINHA, LocalHotel.RESTAURANTE), locaisPermitidos(cozinheiro));
     }
 
     @Test
-    void restauracaoNaoAcedeAPiscinaMesmoSendoNoMesmoPiso() {
-        Utilizador restauracao = funcionario(Perfil.EMPRESA_RESTAURACAO);
+    void cozinheiroNaoAcedeAPiscinaMesmoSendoNoMesmoPiso() {
+        Utilizador cozinheiro = funcionario(Perfil.EMPRESA_RESTAURACAO);
 
         PoliticaAcesso.Decisao decisao = PoliticaAcesso.paraFuncionario(
-                cartaoFuncionario, restauracao, local(LocalHotel.PISCINA), null);
+                cartaoFuncionario, cozinheiro, local(LocalHotel.PISCINA), null);
 
         assertFalse(decisao.permitido());
-        assertEquals("A restauração só acede à cozinha e ao restaurante.", decisao.motivo());
+        assertEquals("O perfil Empresa de restauração não tem acesso a este local (Piscina).", decisao.motivo());
+    }
+
+    @Test
+    void funcionarioAcedeAosQuartosAoRestauranteEACozinha() {
+        Utilizador funcionario = funcionario(Perfil.FUNCIONARIO);
+
+        assertEquals(Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA), locaisPermitidos(funcionario));
+    }
+
+    @Test
+    void funcionarioEntraEmQualquerQuarto() {
+        Utilizador funcionario = funcionario(Perfil.FUNCIONARIO);
+
+        assertTrue(PoliticaAcesso.paraFuncionario(cartaoFuncionario, funcionario, local(LocalHotel.QUARTO), quarto202).permitido());
+        assertTrue(PoliticaAcesso.paraFuncionario(cartaoFuncionario, funcionario, local(LocalHotel.QUARTO), quarto301).permitido());
+    }
+
+    @Test
+    void funcionarioNaoAcedeARececaoNemAoBarNemAPiscina() {
+        Utilizador funcionario = funcionario(Perfil.FUNCIONARIO);
+
+        for (String codigo : List.of(LocalHotel.RECECAO, LocalHotel.BAR, LocalHotel.PISCINA, LocalHotel.ARMAZEM)) {
+            assertFalse(PoliticaAcesso.paraFuncionario(cartaoFuncionario, funcionario, local(codigo), null).permitido(), codigo);
+        }
+    }
+
+    @Test
+    void locaisDeCadaPerfil() {
+        assertEquals(TODOS, PoliticaAcesso.locaisDoPerfil(Perfil.GESTOR));
+        assertEquals(Set.of(LocalHotel.RECECAO), PoliticaAcesso.locaisDoPerfil(Perfil.RECECIONISTA));
+        assertEquals(Set.of(LocalHotel.BAR, LocalHotel.COZINHA, LocalHotel.RESTAURANTE),
+                PoliticaAcesso.locaisDoPerfil(Perfil.EMPRESA_RESTAURACAO));
+        assertEquals(Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA),
+                PoliticaAcesso.locaisDoPerfil(Perfil.FUNCIONARIO));
+    }
+
+    @Test
+    void cartaoMestreDoGestorTemDonoEAbreTudo() {
+        CartaoMagnetico mestreDoGestor = new CartaoMagnetico(1, 1, true, true, 7);
+        Utilizador gestor = funcionario(Perfil.GESTOR);
+
+        for (LocalHotel local : PassagemDAOMemoria.locaisPadrao()) {
+            assertTrue(PoliticaAcesso.paraFuncionario(mestreDoGestor, gestor, local, quarto202).permitido(), local.getCodigo());
+        }
     }
 
     @Test

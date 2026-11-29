@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController.FuncionarioComCartao;
 import com.hotel4you.hotel4you.DAO.CartaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAOMemoria;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
@@ -9,11 +10,17 @@ import com.hotel4you.hotel4you.Model.enums.Perfil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Testes da emissão do cartão próprio ao criar um funcionário (S6-06).
+ * Testes da emissão do cartão próprio ao criar um funcionário e da lista de funcionários com o
+ * número do cartão (S6-06): o gestor fica com o cartão mestre (1, 2, ...) e os outros funcionários
+ * com os números a partir de 201.
  */
 class GestaoFuncionariosCartaoTest {
 
@@ -31,26 +38,48 @@ class GestaoFuncionariosCartaoTest {
     }
 
     @Test
-    void rececionistaRecebeUmCartaoProprio() {
+    void gestorRecebeOCartaoMestreComOMenorNumeroLivre() {
+        int primeiro = controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
+        int segundo = controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR);
+
+        assertEquals(1, primeiro);
+        assertEquals(2, segundo);
+
+        CartaoMagnetico cartao = cartoes.procurarPorNumero(primeiro).orElseThrow();
+        assertTrue(cartao.isMestre());
+        assertTrue(cartao.isDeFuncionario());
+        assertEquals(utilizadores.procurarPorUsername("rui").orElseThrow().getId(), cartao.getIdUtilizador());
+    }
+
+    @Test
+    void rececionistaRecebeUmCartaoProprioQueNaoEMestre() {
         int numero = controller.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA);
 
         CartaoMagnetico cartao = cartoes.procurarPorNumero(numero).orElseThrow();
         Utilizador ana = utilizadores.procurarPorUsername("ana").orElseThrow();
 
-        assertTrue(numero >= 1001);
+        assertEquals(201, numero);
+        assertFalse(cartao.isMestre());
         assertTrue(cartao.isDeFuncionario());
         assertEquals(ana.getId(), cartao.getIdUtilizador());
         assertTrue(cartao.isAtivo());
     }
 
     @Test
-    void gestorERestauracaoTambemRecebemCartao() {
-        int gestor = controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
-        int restauracao = controller.criarFuncionario("Cozinha", "coz", "abc123456", Perfil.EMPRESA_RESTAURACAO);
+    void cozinheiroEFuncionarioTambemRecebemCartaoComNumerosSeguidos() {
+        int cozinheiro = controller.criarFuncionario("Cozinha", "coz", "abc123456", Perfil.EMPRESA_RESTAURACAO);
+        int funcionario = controller.criarFuncionario("Limpeza", "limp", "abc123456", Perfil.FUNCIONARIO);
 
-        assertTrue(gestor > 0);
-        assertTrue(restauracao > 0);
-        assertTrue(gestor != restauracao);
+        assertEquals(201, cozinheiro);
+        assertEquals(202, funcionario);
+    }
+
+    @Test
+    void numerosDosGestoresEDosFuncionariosNaoSeMisturam() {
+        controller.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA);
+        int gestor = controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
+
+        assertEquals(1, gestor);
     }
 
     @Test
@@ -68,5 +97,39 @@ class GestaoFuncionariosCartaoTest {
         GestaoFuncionariosController semCartoes = new GestaoFuncionariosController(new UtilizadorDAOMemoria(), sessao);
 
         assertEquals(0, semCartoes.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA));
+    }
+
+    @Test
+    void listaDosFuncionariosMostraOCartaoDeCadaUm() {
+        controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
+        controller.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA);
+        controller.criarFuncionario("Forn", "forn", "abc123456", Perfil.FORNECEDOR);
+
+        List<FuncionarioComCartao> lista = controller.listarFuncionariosComCartao();
+
+        assertEquals(3, lista.size());
+        assertEquals(1, cartaoDe(lista, "rui").getNumero());
+        assertTrue(cartaoDe(lista, "rui").isMestre());
+        assertEquals(201, cartaoDe(lista, "ana").getNumero());
+        assertNull(cartaoDe(lista, "forn"));
+    }
+
+    @Test
+    void listaSemAcessoAosCartoesNaoTemCartoes() {
+        Sessao sessao = new Sessao();
+        sessao.iniciar(new Utilizador(1, "gestor", "hash", "Gestor", Perfil.GESTOR, true));
+        UtilizadorDAOMemoria outros = new UtilizadorDAOMemoria();
+        GestaoFuncionariosController semCartoes = new GestaoFuncionariosController(outros, sessao);
+        semCartoes.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA);
+
+        assertNull(cartaoDe(semCartoes.listarFuncionariosComCartao(), "ana"));
+    }
+
+    private static CartaoMagnetico cartaoDe(List<FuncionarioComCartao> lista, String username) {
+        return lista.stream()
+                .filter(item -> item.funcionario().getUsername().equals(username))
+                .findFirst()
+                .orElseThrow()
+                .cartao();
     }
 }

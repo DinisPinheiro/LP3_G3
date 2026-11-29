@@ -9,8 +9,9 @@ import com.hotel4you.hotel4you.Utils.Constantes;
  * dá acesso aos pisos 1 (restaurante e piscina) e 2 e 3 (dormidas); a verificação
  * de que o quarto é mesmo o da reserva é feita pela {@link Reserva}.
  * <p>
- * Há três tipos de cartão: o <b>mestre</b> (código próprio, abre tudo), o de <b>funcionário</b>
- * (pertence a um utilizador, ver {@link #getIdUtilizador()}) e o de <b>cliente</b> (entregue no check-in).
+ * Há três tipos de cartão: o <b>mestre</b> (abre tudo; é o cartão dos gestores, com os números 1 a 99),
+ * o de <b>funcionário</b> (pertence a um utilizador, ver {@link #getIdUtilizador()}) e o de <b>cliente</b>
+ * (entregue no check-in).
  * <p>
  * Um cartão fica <b>ativo</b> quando é criado e é <b>desativado</b> no check-out
  * ({@link #desativar()}); um cartão desativado já não dá acesso a nenhum piso.
@@ -50,11 +51,10 @@ public class CartaoMagnetico {
      *
      * @param id           identificador (0 se ainda não foi guardado)
      * @param numero       número associado ao cartão
-     * @param mestre       {@code true} para o cartão mestre
+     * @param mestre       {@code true} para o cartão mestre (o cartão de um gestor)
      * @param ativo        {@code true} se o cartão ainda pode ser usado
      * @param idUtilizador identificador do funcionário dono do cartão, ou {@code null} se não for de funcionário
-     * @throws IllegalArgumentException se o número não for positivo, se o id do utilizador não for positivo
-     *                                  ou se o cartão mestre tiver dono (o mestre não pertence a ninguém)
+     * @throws IllegalArgumentException se o número não for positivo ou se o id do utilizador não for positivo
      */
     public CartaoMagnetico(int id, int numero, boolean mestre, boolean ativo, Integer idUtilizador) {
         if (numero <= 0) {
@@ -62,9 +62,6 @@ public class CartaoMagnetico {
         }
         if (idUtilizador != null && idUtilizador <= 0) {
             throw new IllegalArgumentException("O funcionário do cartão é inválido.");
-        }
-        if (mestre && idUtilizador != null) {
-            throw new IllegalArgumentException("Um cartão mestre não pertence a um funcionário.");
         }
         this.id = id;
         this.numero = numero;
@@ -133,7 +130,7 @@ public class CartaoMagnetico {
 
     @Override
     public String toString() {
-        return "Cartão " + numero + (mestre ? " (mestre)" : "") + (idUtilizador != null ? " (funcionário)" : "")
+        return "Cartão " + numero + (mestre ? " (mestre)" : idUtilizador != null ? " (funcionário)" : "")
                 + (ativo ? "" : " (desativado)");
     }
 }

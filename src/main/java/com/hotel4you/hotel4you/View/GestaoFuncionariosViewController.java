@@ -2,6 +2,8 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.AcessoDadosException;
 import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController;
+import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController.FuncionarioComCartao;
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Utils.Navegador;
@@ -37,7 +39,7 @@ public class GestaoFuncionariosViewController {
     private ComboBox<Perfil> campoPerfil;
 
     @FXML
-    private ListView<Utilizador> listaUtilizadores;
+    private ListView<FuncionarioComCartao> listaUtilizadores;
 
     @FXML
     private Label labelMensagem;
@@ -136,7 +138,7 @@ public class GestaoFuncionariosViewController {
     @FXML
     private void onDesativar() {
 
-        Utilizador selecionado = listaUtilizadores
+        FuncionarioComCartao selecionado = listaUtilizadores
                 .getSelectionModel()
                 .getSelectedItem();
 
@@ -149,7 +151,7 @@ public class GestaoFuncionariosViewController {
 
         try {
             controller.desativarFuncionario(
-                    selecionado.getId()
+                    selecionado.funcionario().getId()
             );
 
             labelMensagem.setText(
@@ -188,10 +190,10 @@ public class GestaoFuncionariosViewController {
      */
     private void atualizarLista() {
 
-        List<Utilizador> utilizadores;
+        List<FuncionarioComCartao> utilizadores;
 
         try {
-            utilizadores = controller.listarFuncionarios();
+            utilizadores = controller.listarFuncionariosComCartao();
         } catch (AcessoDadosException e) {
             labelMensagem.setText(
                     "Não foi possível consultar os utilizadores: "
@@ -205,18 +207,19 @@ public class GestaoFuncionariosViewController {
         );
 
         listaUtilizadores.setCellFactory(lista ->
-                new ListCell<Utilizador>() {
+                new ListCell<FuncionarioComCartao>() {
 
                     @Override
                     protected void updateItem(
-                            Utilizador utilizador,
+                            FuncionarioComCartao item,
                             boolean vazio) {
 
-                        super.updateItem(utilizador, vazio);
+                        super.updateItem(item, vazio);
 
-                        if (vazio || utilizador == null) {
+                        if (vazio || item == null) {
                             setText(null);
                         } else {
+                            Utilizador utilizador = item.funcionario();
 
                             String estado = utilizador.isAtivo()
                                     ? "Ativo"
@@ -232,11 +235,35 @@ public class GestaoFuncionariosViewController {
                                             + utilizador.getPerfil().getNome()
                                             + " | "
                                             + estado
+                                            + descreverCartao(item.cartao())
                             );
                         }
                     }
                 }
         );
+    }
+
+    /**
+     * Texto do cartão à frente dos dados do funcionário, como na lista de reservas
+     * (ex.: "  |  Cartão 1 (mestre)"); "Sem cartão" se o perfil não tem cartão.
+     */
+    private static String descreverCartao(CartaoMagnetico cartao) {
+
+        if (cartao == null) {
+            return "  |  Sem cartão";
+        }
+
+        String texto = "  |  Cartão " + cartao.getNumero();
+
+        if (cartao.isMestre()) {
+            texto = texto + " (mestre)";
+        }
+
+        if (!cartao.isAtivo()) {
+            texto = texto + " (desativado)";
+        }
+
+        return texto;
     }
 
     /**

@@ -3,16 +3,20 @@ package com.hotel4you.hotel4you.Model;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
+import java.util.EnumMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Regras de acesso a cada local do hotel (S6-06), para os três tipos de cartão:
  * <ul>
- *   <li><b>Cartão mestre</b> (código próprio): acede a todos os locais;</li>
- *   <li><b>Cartão de funcionário</b>: depende do perfil do dono. O gestor acede a tudo; o rececionista
- *       aos pisos 0 e 1; a empresa de restauração <i>só</i> à cozinha e ao restaurante; o fornecedor ao
- *       armazém (piso -1). Reutiliza {@link Utilizador#podeAcederAoPiso(int)};</li>
+ *   <li><b>Cartão mestre</b>: acede a todos os locais. É o cartão dos gestores (números 1 a 99);</li>
+ *   <li><b>Cartão de funcionário</b>: os locais dependem do perfil (profissão) do dono, ver
+ *       {@link #locaisDoPerfil(Perfil)}: o gestor acede a todos; o rececionista só à receção; o
+ *       cozinheiro (empresa de restauração) ao bar, à cozinha e ao restaurante; o funcionário aos
+ *       quartos, ao restaurante e à cozinha; o fornecedor ao armazém;</li>
  *   <li><b>Cartão de cliente</b>: só com uma reserva em check-in. Abre o quarto da reserva e, se o
  *       serviço estiver incluído na reserva, o restaurante e a piscina; nunca a cozinha nem os pisos
  *       0 e -1 ({@link CartaoMagnetico#temAcessoAoPiso(int)}).</li>
@@ -21,7 +25,35 @@ import java.util.Objects;
  */
 public final class PoliticaAcesso {
 
+    private static final Set<String> TODOS_OS_LOCAIS = Set.of(
+            LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.PISCINA, LocalHotel.COZINHA,
+            LocalHotel.RECECAO, LocalHotel.BAR, LocalHotel.CONFERENCIAS, LocalHotel.ARMAZEM);
+
+    /** Locais (códigos de {@link LocalHotel}) a que cada perfil pode aceder. */
+    private static final Map<Perfil, Set<String>> LOCAIS_POR_PERFIL = new EnumMap<>(Perfil.class);
+
+    static {
+        LOCAIS_POR_PERFIL.put(Perfil.GESTOR, TODOS_OS_LOCAIS);
+        LOCAIS_POR_PERFIL.put(Perfil.RECECIONISTA, Set.of(LocalHotel.RECECAO));
+        LOCAIS_POR_PERFIL.put(Perfil.EMPRESA_RESTAURACAO,
+                Set.of(LocalHotel.BAR, LocalHotel.COZINHA, LocalHotel.RESTAURANTE));
+        LOCAIS_POR_PERFIL.put(Perfil.FUNCIONARIO,
+                Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA));
+        // Assunção: o enunciado não indica o fornecedor; só o armazém, onde entrega a mercadoria.
+        LOCAIS_POR_PERFIL.put(Perfil.FORNECEDOR, Set.of(LocalHotel.ARMAZEM));
+    }
+
     private PoliticaAcesso() {
+    }
+
+    /**
+     * Locais a que um perfil (profissão) pode aceder com o seu cartão de funcionário.
+     *
+     * @param perfil perfil do funcionário
+     * @return códigos dos locais permitidos (ver as constantes de {@link LocalHotel})
+     */
+    public static Set<String> locaisDoPerfil(Perfil perfil) {
+        return LOCAIS_POR_PERFIL.getOrDefault(Objects.requireNonNull(perfil), Set.of());
     }
 
     /**
@@ -47,7 +79,8 @@ public final class PoliticaAcesso {
     }
 
     /**
-     * Cartão mestre: acede a todos os locais, desde que esteja ativo.
+     * Cartão mestre sem dono: acede a todos os locais, desde que esteja ativo. (Os cartões mestre dos
+     * gestores têm dono e passam por {@link #paraFuncionario}, que também confirma que o gestor está ativo.)
      *
      * @param cartao cartão picado
      * @param local  local pedido
@@ -66,7 +99,7 @@ public final class PoliticaAcesso {
     }
 
     /**
-     * Cartão de funcionário: depende do perfil do dono do cartão.
+     * Cartão de funcionário: os locais permitidos dependem da profissão (perfil) do dono do cartão.
      *
      * @param cartao      cartão picado
      * @param funcionario dono do cartão
@@ -88,19 +121,10 @@ public final class PoliticaAcesso {
             return Decisao.recusar("Indique o número do quarto.");
         }
         Perfil perfil = funcionario.getPerfil();
-        return switch (perfil) {
-            case GESTOR -> Decisao.permitir();
-            case EMPRESA_RESTAURACAO -> LocalHotel.COZINHA.equals(local.getCodigo())
-                    || LocalHotel.RESTAURANTE.equals(local.getCodigo())
-                    ? Decisao.permitir()
-                    : Decisao.recusar("A restauração só acede à cozinha e ao restaurante.");
-            case RECECIONISTA, FORNECEDOR -> {
-                int piso = local.isQuarto() ? quarto.getPiso() : local.getPiso();
-                yield funcionario.podeAcederAoPiso(piso)
-                        ? Decisao.permitir()
-                        : Decisao.recusar("O perfil " + perfil.getNome() + " não tem acesso a este local.");
-            }
-        };
+        return locaisDoPerfil(perfil).contains(local.getCodigo())
+                ? Decisao.permitir()
+                : Decisao.recusar("O perfil " + perfil.getNome() + " não tem acesso a este local ("
+                                  + local.getNome() + ").");
     }
 
     /**

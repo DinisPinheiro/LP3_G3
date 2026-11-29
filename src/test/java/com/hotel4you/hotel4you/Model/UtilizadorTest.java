@@ -30,11 +30,12 @@ class UtilizadorTest {
     }
 
     @Test
-    void aceitaOsQuatroPerfis() {
+    void aceitaOsCincoPerfis() {
         for (Perfil perfil : Perfil.values()) {
             assertEquals(perfil, com(perfil).getPerfil());
         }
-        assertEquals(4, Perfil.values().length);
+        // Rececionista, gestor, empresa de restauração (cozinheiro), fornecedor e funcionário.
+        assertEquals(5, Perfil.values().length);
     }
 
     @Test
