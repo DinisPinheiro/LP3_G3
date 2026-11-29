@@ -153,21 +153,31 @@ public class ConsultaStockViewController {
             return;
         }
         boolean consumivel = !artigo.isConsumivel();
-        try {
-            controller.definirConsumivel(artigo.getId(), consumivel);
-            onAtualizar();
-            labelMensagem.setText("'" + artigo.getNome() + "' " + (consumivel
-                    ? "é consumível: no check-out sai do stock." : "não é consumível: no check-out volta ao stock."));
-            labelMensagem.setStyle(COR_SUCESSO);
-        } catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-            labelMensagem.setStyle(COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Trocar consumível",
+                () -> {
+                    controller.definirConsumivel(artigo.getId(), consumivel);
+                    return null;
+                },
+                // A mensagem aparece depois de a tabela ser lida de novo, para não ser apagada (S7-05).
+                semResultado -> atualizar(() -> {
+                    labelMensagem.setText("'" + artigo.getNome() + "' " + (consumivel
+                            ? "é consumível: no check-out sai do stock." : "não é consumível: no check-out volta ao stock."));
+                    labelMensagem.setStyle(COR_SUCESSO);
+                }),
+                erro -> {
+                    labelMensagem.setText(erro.getMessage());
+                    labelMensagem.setStyle(COR_ERRO);
+                });
     }
 
     /** Chamado pelo botão "Atualizar" e ao abrir o ecrã. */
     @FXML
     private void onAtualizar() {
+        atualizar(() -> { });
+    }
+
+    /** Lê o stock e as saídas em segundo plano, mostra-os e depois corre {@code depois}. */
+    private void atualizar(Runnable depois) {
         labelMensagem.setStyle("");
         labelMensagem.setText("A carregar...");
         SegundoPlano.executar("Stock do hotel",
@@ -176,6 +186,7 @@ public class ConsultaStockViewController {
                     tabelaStock.setItems(FXCollections.observableArrayList(dados.artigos()));
                     tabelaSaidas.setItems(FXCollections.observableArrayList(dados.saidas()));
                     labelMensagem.setText("");
+                    depois.run();
                 },
                 erro -> {
                     labelMensagem.setText(erro.getMessage());

@@ -9,6 +9,7 @@ import com.hotel4you.hotel4you.Model.encomenda.LinhaEncomenda;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
 import com.hotel4you.hotel4you.Model.encomenda.TotaisEncomenda;
 import com.hotel4you.hotel4you.Utils.ErroXml;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
 import javafx.beans.property.SimpleStringProperty;
@@ -36,6 +37,9 @@ import java.util.stream.Collectors;
  * Mostra a lista de ficheiros pendentes, aprovados ou rejeitados e, ao selecionar um, o seu conteúdo.
  * As regras (só um ficheiro pendente pode ser decidido, só os aprovados dão entrada em stock) estão
  * no {@link AprovacaoImportacoesController}.
+ * <p>
+ * S7-05: a lista, o conteúdo do ficheiro, a aprovação e a rejeição correm em segundo plano, para o ecrã
+ * não bloquear numa rede lenta.
  */
 public class AprovacaoImportacoesViewController {
 
@@ -117,6 +121,9 @@ public class AprovacaoImportacoesViewController {
         this.controller = controller;
     }
 
+    /** Número do último ficheiro pedido para mostrar; respostas mais antigas são ignoradas (S7-05). */
+    private int ultimoDetalhe = 0;
+
     /** Chamado pelo JavaFX depois de os campos {@code @FXML} serem preenchidos. */
     @FXML
     private void initialize() {
@@ -163,13 +170,19 @@ public class AprovacaoImportacoesViewController {
     /** Chamado pelo botão "Atualizar", ao mudar o filtro e ao abrir o ecrã. */
     @FXML
     private void onAtualizar() {
-        try {
-            tabelaImportacoes.setItems(FXCollections.observableArrayList(
-                    controller.listar(comboFiltro.getValue().estado())));
-            limparDetalhe();
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        atualizar(() -> { });
+    }
+
+    /** Lê a lista em segundo plano, mostra-a e depois corre {@code depois}. */
+    private void atualizar(Runnable depois) {
+        EstadoImportacao estado = comboFiltro.getValue().estado();
+        SegundoPlano.executar("Ficheiros dos fornecedores", () -> controller.listar(estado),
+                importacoes -> {
+                    tabelaImportacoes.setItems(FXCollections.observableArrayList(importacoes));
+                    limparDetalhe();
+                    depois.run();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Aprovar (dá entrada em stock)". */
@@ -179,31 +192,39 @@ public class AprovacaoImportacoesViewController {
         if (selecionada == null) {
             return;
         }
-        Map<String, Integer> conversoes = new HashMap<>();
-        while (true) {
-            try {
-                controller.aprovar(selecionada.getId(), conversoes);
-                onAtualizar();
-                mostrar("Ficheiro aprovado: o material da encomenda " + selecionada.getNumeroEncomenda()
-                        + " deu entrada em stock.", COR_SUCESSO);
-                return;
-            } catch (ConversaoEmFaltaException e) {
-                // S7-02: o ficheiro não diz quantas unidades tem uma caixa; o utilizador define-a.
-                Optional<Integer> conversao = pedirConversao(e);
-                if (conversao.isEmpty()) {
-                    mostrar("O ficheiro continua pendente: indique um número inteiro entre 1 e "
-                            + Artigo.MAX_UNIDADES_POR_CAIXA + ". " + e.getMessage(), COR_ERRO);
-                    return;
-                }
-                conversoes.put(e.getProduto(), conversao.get());
-            } catch (XmlInvalidoException e) {
-                mostrarErros(e);
-                return;
-            } catch (RuntimeException e) {
-                mostrar(e.getMessage(), COR_ERRO);
-                return;
-            }
-        }
+        aprovar(selecionada, new HashMap<>());
+    }
+
+    /**
+     * Tenta aprovar em segundo plano. Se faltar a conversão de caixas de um produto, pergunta-a e tenta
+     * de novo com a resposta (S7-02).
+     */
+    private void aprovar(ImportacaoFornecedor selecionada, Map<String, Integer> conversoes) {
+        Map<String, Integer> copia = Map.copyOf(conversoes);
+        SegundoPlano.gravar(labelMensagem, "Aprovar ficheiro do fornecedor",
+                () -> {
+                    controller.aprovar(selecionada.getId(), copia);
+                    return null;
+                },
+                semResultado -> atualizar(() -> mostrar("Ficheiro aprovado: o material da encomenda "
+                        + selecionada.getNumeroEncomenda() + " deu entrada em stock.", COR_SUCESSO)),
+                erro -> {
+                    if (erro instanceof ConversaoEmFaltaException falta) {
+                        // S7-02: o ficheiro não diz quantas unidades tem uma caixa; o utilizador define-a.
+                        Optional<Integer> conversao = pedirConversao(falta);
+                        if (conversao.isEmpty()) {
+                            mostrar("O ficheiro continua pendente: indique um número inteiro entre 1 e "
+                                    + Artigo.MAX_UNIDADES_POR_CAIXA + ". " + falta.getMessage(), COR_ERRO);
+                            return;
+                        }
+                        conversoes.put(falta.getProduto(), conversao.get());
+                        aprovar(selecionada, conversoes);
+                    } else if (erro instanceof XmlInvalidoException invalido) {
+                        mostrarErros(invalido);
+                    } else {
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
     }
 
     /**
@@ -228,37 +249,53 @@ public class AprovacaoImportacoesViewController {
         if (selecionada == null) {
             return;
         }
-        try {
-            controller.rejeitar(selecionada.getId());
-            onAtualizar();
-            mostrar("Ficheiro rejeitado: nada deu entrada em stock.", COR_SUCESSO);
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Rejeitar ficheiro do fornecedor",
+                () -> {
+                    controller.rejeitar(selecionada.getId());
+                    return null;
+                },
+                semResultado -> atualizar(() -> mostrar("Ficheiro rejeitado: nada deu entrada em stock.",
+                        COR_SUCESSO)),
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     private void mostrarSelecionada(ImportacaoFornecedor importacao) {
         limparDetalhe();
+        int pedido = ++ultimoDetalhe;
         if (importacao == null) {
             return;
         }
         boolean pendente = importacao.getEstado() == EstadoImportacao.PENDENTE;
         botaoAprovar.setDisable(!pendente);
         botaoRejeitar.setDisable(!pendente);
-        try {
-            EncomendaFornecedor encomenda = controller.consultarEncomenda(importacao.getId());
-            labelCabecalho.setText("Encomenda " + encomenda.numero() + " de " + encomenda.data().format(FORMATO_DATA)
-                    + "  |  Fornecedor: " + importacao.getFornecedor().getNome());
-            TotaisEncomenda totais = encomenda.totais();
-            labelTotais.setText("Total das linhas: " + Utils.formatarMontante(totais.totalLinhas(), totais.moeda())
-                    + "  |  Total das taxas: " + Utils.formatarMontante(totais.totalTaxas(), totais.moeda())
-                    + "  |  Total com taxas: " + Utils.formatarMontante(totais.totalComTaxas(), totais.moeda()));
-            tabelaLinhas.setItems(FXCollections.observableArrayList(encomenda.linhas()));
-        } catch (XmlInvalidoException e) {
-            mostrarErros(e);
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        labelCabecalho.setText("A carregar...");
+        SegundoPlano.executar("Conteúdo do ficheiro do fornecedor", () -> controller.consultarEncomenda(importacao.getId()),
+                encomenda -> {
+                    if (pedido == ultimoDetalhe) {
+                        mostrarEncomenda(importacao, encomenda);
+                    }
+                },
+                erro -> {
+                    if (pedido != ultimoDetalhe) {
+                        return;
+                    }
+                    labelCabecalho.setText("");
+                    if (erro instanceof XmlInvalidoException invalido) {
+                        mostrarErros(invalido);
+                    } else {
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
+    }
+
+    private void mostrarEncomenda(ImportacaoFornecedor importacao, EncomendaFornecedor encomenda) {
+        labelCabecalho.setText("Encomenda " + encomenda.numero() + " de " + encomenda.data().format(FORMATO_DATA)
+                + "  |  Fornecedor: " + importacao.getFornecedor().getNome());
+        TotaisEncomenda totais = encomenda.totais();
+        labelTotais.setText("Total das linhas: " + Utils.formatarMontante(totais.totalLinhas(), totais.moeda())
+                + "  |  Total das taxas: " + Utils.formatarMontante(totais.totalTaxas(), totais.moeda())
+                + "  |  Total com taxas: " + Utils.formatarMontante(totais.totalComTaxas(), totais.moeda()));
+        tabelaLinhas.setItems(FXCollections.observableArrayList(encomenda.linhas()));
     }
 
     private void mostrarErros(XmlInvalidoException e) {

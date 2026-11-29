@@ -6,6 +6,7 @@ import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.TipoCobranca;
 import com.hotel4you.hotel4you.Model.enums.TipoServico;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -30,6 +31,8 @@ import java.util.Optional;
  * <p>
  * S7-01: o gestor pode escolher o produto do stock que o serviço gasta (ex.: bebidas) e a quantidade
  * por unidade; "Sem produto" desliga o serviço do stock.
+ * <p>
+ * S7-05: as leituras e as gravações correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class GestaoServicosViewController {
 
@@ -91,7 +94,7 @@ public class GestaoServicosViewController {
                 setText(vazio || servico == null ? null : descrever(servico));
             }
         });
-        atualizarLista();
+        atualizarLista(() -> { });
         if (configura) {
             configurarTipos();
             configurarProdutos();
@@ -131,29 +134,43 @@ public class GestaoServicosViewController {
                 return;
             }
         }
-        try {
-            if (servicoSelecionado == null) {
-                Servico criado = controller.criarServico(campoTipo.getValue(), campoNome.getText(),
-                        campoCategoria.getText(), campoDescricao.getText(), preco.get(), campoCobranca.getValue(),
-                        idProduto, quantidadeProduto);
-                atualizarLista();
-                selecionarPorId(criado.getId());
-                mostrar("'" + criado.getNome() + "' criado.", COR_SUCESSO);
-            } else {
-                int id = servicoSelecionado.getId();
-                controller.editarServico(id, campoTipo.getValue(), campoNome.getText(), campoCategoria.getText(),
-                        campoDescricao.getText(), preco.get(), campoCobranca.getValue(), campoAtivo.isSelected(),
-                        idProduto, quantidadeProduto);
-                String nome = campoNome.getText().trim();
-                atualizarLista();
-                selecionarPorId(id);
-                mostrar("'" + nome + "' guardado.", COR_SUCESSO);
-            }
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível guardar: " + e.getMessage(), COR_ERRO);
+        // Os campos são lidos aqui, na thread do JavaFX; só a gravação corre em segundo plano.
+        TipoServico tipo = campoTipo.getValue();
+        String nome = campoNome.getText();
+        String categoria = campoCategoria.getText();
+        String descricao = campoDescricao.getText();
+        TipoCobranca cobranca = campoCobranca.getValue();
+        boolean ativo = campoAtivo.isSelected();
+        int quantidade = quantidadeProduto;
+        if (servicoSelecionado == null) {
+            SegundoPlano.gravar(labelMensagem, "Criar serviço",
+                    () -> controller.criarServico(tipo, nome, categoria, descricao, preco.get(), cobranca,
+                            idProduto, quantidade),
+                    criado -> atualizarLista(() -> {
+                        selecionarPorId(criado.getId());
+                        mostrar("'" + criado.getNome() + "' criado.", COR_SUCESSO);
+                    }),
+                    this::mostrarErroAoGuardar);
+        } else {
+            int id = servicoSelecionado.getId();
+            SegundoPlano.gravar(labelMensagem, "Guardar serviço",
+                    () -> {
+                        controller.editarServico(id, tipo, nome, categoria, descricao, preco.get(), cobranca, ativo,
+                                idProduto, quantidade);
+                        return null;
+                    },
+                    semResultado -> atualizarLista(() -> {
+                        selecionarPorId(id);
+                        mostrar("'" + nome.trim() + "' guardado.", COR_SUCESSO);
+                    }),
+                    this::mostrarErroAoGuardar);
         }
+    }
+
+    private void mostrarErroAoGuardar(RuntimeException erro) {
+        mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                ? erro.getMessage()
+                : "Não foi possível guardar: " + erro.getMessage(), COR_ERRO);
     }
 
     /** Chamado pelo botão "Sem produto": o serviço deixa de gastar produtos do stock. */
@@ -197,11 +214,15 @@ public class GestaoServicosViewController {
     }
 
     private void configurarProdutos() {
-        try {
-            campoProduto.setItems(FXCollections.observableArrayList(controller.consultarProdutosStock()));
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.executar("Produtos do stock (serviços)", controller::consultarProdutosStock,
+                produtos -> {
+                    campoProduto.setItems(FXCollections.observableArrayList(produtos));
+                    // Se já havia um serviço aberto, volta a escolher o seu produto na lista nova.
+                    if (servicoSelecionado != null) {
+                        selecionarProduto(servicoSelecionado.getProduto());
+                    }
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
         campoProduto.setConverter(new StringConverter<Artigo>() {
             @Override
             public String toString(Artigo artigo) {
@@ -229,12 +250,14 @@ public class GestaoServicosViewController {
         }
     }
 
-    private void atualizarLista() {
-        try {
-            listaServicos.setItems(FXCollections.observableArrayList(controller.consultarServicos()));
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+    /** Volta a ler a lista em segundo plano e depois corre {@code depois}. */
+    private void atualizarLista(Runnable depois) {
+        SegundoPlano.executar("Lista de serviços", controller::consultarServicos,
+                servicos -> {
+                    listaServicos.setItems(FXCollections.observableArrayList(servicos));
+                    depois.run();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     private void selecionarPorId(int id) {

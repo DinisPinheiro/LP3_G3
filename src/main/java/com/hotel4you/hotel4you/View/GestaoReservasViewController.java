@@ -12,6 +12,7 @@ import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -41,6 +42,8 @@ import java.util.Optional;
  * e mostra mensagens; as regras (disponibilidade, datas, stock, permissões) estão no
  * {@link GestaoReservasController} e o valor total é calculado pelo model.
  * <p>
+ * S7-05: as consultas e a criação da reserva correm em segundo plano, para o ecrã não bloquear numa
+ * rede lenta.
  */
 public class GestaoReservasViewController {
 
@@ -158,20 +161,21 @@ public class GestaoReservasViewController {
             mostrar(MENSAGEM_DATAS, COR_ERRO);
             return;
         }
-        try {
-            List<Quarto> disponiveis = controller.consultarQuartosDisponiveis(
-                    campoTipo.getValue(), entrada.get(), saida.get());
-            listaQuartos.setItems(FXCollections.observableArrayList(disponiveis));
-            if (disponiveis.isEmpty()) {
-                mostrar("Não há quartos disponíveis nesse período.", COR_ERRO);
-            } else {
-                mostrar(disponiveis.size() + " quarto(s) disponível(eis). Escolha um na lista.", COR_NEUTRA);
-            }
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível consultar os quartos: " + e.getMessage(), COR_ERRO);
-        }
+        TipoQuarto tipo = campoTipo.getValue();
+        mostrar("A consultar os quartos...", COR_NEUTRA);
+        SegundoPlano.executar("Quartos disponíveis (reserva)",
+                () -> controller.consultarQuartosDisponiveis(tipo, entrada.get(), saida.get()),
+                disponiveis -> {
+                    listaQuartos.setItems(FXCollections.observableArrayList(disponiveis));
+                    if (disponiveis.isEmpty()) {
+                        mostrar("Não há quartos disponíveis nesse período.", COR_ERRO);
+                    } else {
+                        mostrar(disponiveis.size() + " quarto(s) disponível(eis). Escolha um na lista.", COR_NEUTRA);
+                    }
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível consultar os quartos: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Criar reserva". */
@@ -193,21 +197,24 @@ public class GestaoReservasViewController {
             mostrar("Escolha um quarto disponível. Use primeiro \"Ver quartos disponíveis\".", COR_ERRO);
             return;
         }
-        try {
-            Reserva reserva = controller.criarReserva(cliente, quarto, entrada.get(), saida.get(),
-                    servicosEscolhidos, produtosEscolhidos);
-            mostrar("Reserva n.º " + reserva.getId() + " criada: " + cliente.getNome() + ", " + quarto + ", de "
-                    + entrada.get().format(FORMATO_DATA) + " a " + saida.get().format(FORMATO_DATA)
-                    + ". Total estimado: " + Utils.formatarPreco(reserva.calcularTotal())
-                    + ". Estado: " + descreverEstado(reserva.getEstado()) + ".", COR_SUCESSO);
-            limparQuartos();
-            limparExtras();
-            carregarExtrasDisponiveis();   // o stock disponível dos produtos usados já baixou
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível criar a reserva: " + e.getMessage(), COR_ERRO);
-        }
+        // Cópias das listas: a gravação corre noutra thread.
+        List<ConsumoServico> servicos = List.copyOf(servicosEscolhidos);
+        List<ProdutoReserva> produtos = List.copyOf(produtosEscolhidos);
+        mostrar("A criar a reserva...", COR_NEUTRA);
+        SegundoPlano.gravar(labelMensagem, "Criar reserva",
+                () -> controller.criarReserva(cliente, quarto, entrada.get(), saida.get(), servicos, produtos),
+                reserva -> {
+                    mostrar("Reserva n.º " + reserva.getId() + " criada: " + cliente.getNome() + ", " + quarto + ", de "
+                            + entrada.get().format(FORMATO_DATA) + " a " + saida.get().format(FORMATO_DATA)
+                            + ". Total estimado: " + Utils.formatarPreco(reserva.calcularTotal())
+                            + ". Estado: " + descreverEstado(reserva.getEstado()) + ".", COR_SUCESSO);
+                    limparQuartos();
+                    limparExtras();
+                    carregarExtrasDisponiveis();   // o stock disponível dos produtos usados já baixou
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível criar a reserva: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Limpar": apaga as datas, o tipo, a pesquisa e a escolha de quarto. */
@@ -335,14 +342,14 @@ public class GestaoReservasViewController {
         carregarExtrasDisponiveis();
     }
 
-    /** Lê os serviços e extras ativos e os produtos com stock disponível. */
+    /** Lê, em segundo plano, os serviços e extras ativos e os produtos com stock disponível. */
     private void carregarExtrasDisponiveis() {
-        try {
-            campoServico.setItems(FXCollections.observableArrayList(controller.consultarServicosDisponiveis()));
-            campoProduto.setItems(FXCollections.observableArrayList(controller.consultarProdutosDisponiveis()));
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível ler os serviços e os produtos: " + e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.executar("Serviços disponíveis", controller::consultarServicosDisponiveis,
+                servicos -> campoServico.setItems(FXCollections.observableArrayList(servicos)),
+                erro -> mostrar("Não foi possível ler os serviços e os produtos: " + erro.getMessage(), COR_ERRO));
+        SegundoPlano.executar("Produtos disponíveis", controller::consultarProdutosDisponiveis,
+                produtos -> campoProduto.setItems(FXCollections.observableArrayList(produtos)),
+                erro -> mostrar("Não foi possível ler os serviços e os produtos: " + erro.getMessage(), COR_ERRO));
     }
 
     private void limparExtras() {

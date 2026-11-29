@@ -402,7 +402,9 @@ public class Main extends Application {
 
 
     // Verifica a ligação à base de dados em segundo plano, para a janela de login abrir logo (S6-01).
-    // Se não houver ligação, avisa o utilizador; a aplicação continua aberta.
+    // A ligação aberta fica no pool, por isso o primeiro ecrã já não espera por ela (S7-05).
+    // Se for a rede, o SegundoPlano já mostrou "Tentar novamente"; os outros erros (ex.: falta o
+    // db.properties) aparecem aqui. A aplicação continua aberta.
     private void avisarSeNaoHouverLigacao() {
 
         SegundoPlano.executar(
@@ -412,11 +414,20 @@ public class Main extends Application {
                     return null;
                 },
                 semErro -> { },
-                erro -> mostrarAlerta(
-                        "Sem ligação à base de dados",
-                        erro.getMessage()
-                )
+                erro -> {
+                    if (!DBConnection.eFalhaDeLigacao(erro)) {
+                        mostrarAlerta("Sem ligação à base de dados", erro.getMessage());
+                    }
+                }
         );
+    }
+
+
+    // Ao fechar a aplicação, fecha as ligações guardadas no pool (S7-05).
+    @Override
+    public void stop() {
+
+        DBConnection.fecharTodas();
     }
 
 

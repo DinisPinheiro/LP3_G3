@@ -114,11 +114,8 @@ public class GestaoClientesController {
             throw new IllegalArgumentException("O tamanho da página deve estar entre 1 e " + MAX_POR_PAGINA + ".");
         }
         String termo = pesquisa == null ? "" : pesquisa.trim();
-        int total = clienteDAO.contar(termo);
-        int ultima = Math.max(1, (total + tamanho - 1) / tamanho) - 1;
-        int numero = Math.min(Math.max(pagina, 0), ultima);
-        List<Cliente> clientes = total == 0 ? List.of() : clienteDAO.listarPagina(termo, numero, tamanho);
-        return new Pagina<>(clientes, numero, tamanho, total);
+        // Contagem e página numa só ida à base de dados (S7-05).
+        return clienteDAO.lerPagina(termo, pagina, tamanho);
     }
 
     /**
