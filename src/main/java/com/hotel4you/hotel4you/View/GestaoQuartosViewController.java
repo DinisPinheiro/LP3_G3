@@ -9,6 +9,7 @@ import com.hotel4you.hotel4you.Model.Quarto;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
 import com.hotel4you.hotel4you.Model.enums.Vista;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -24,8 +25,10 @@ import javafx.util.StringConverter;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -41,6 +44,10 @@ import java.util.Set;
  * <p>
  * S6-09: o preço base e os equipamentos do quarto vêm, por omissão, da configuração do seu tipo. Quem marcar
  * "próprio" dá ao quarto uma exceção; desmarcar volta a herdar do tipo.
+ * <p>
+ * S7-05: tudo o que o ecrã precisa (quartos, equipamentos, produtos, configurações dos tipos e valores das
+ * vistas) é lido uma vez, em segundo plano, ao abrir. Assim mudar o tipo ou escrever o preço já não vai
+ * à base de dados a cada alteração. As gravações também correm em segundo plano.
  */
 public class GestaoQuartosViewController {
 
@@ -48,6 +55,18 @@ public class GestaoQuartosViewController {
     private static final String COR_SUCESSO = "-fx-text-fill: #1e8449;";
 
     private final GestaoQuartosController controller;
+
+    /** Lido uma vez ao abrir o ecrã (S7-05). */
+    private List<Equipamento> catalogoEquipamentos = new ArrayList<>();
+    private final Map<TipoQuarto, Optional<ConfiguracaoTipoQuarto>> configuracoes = new EnumMap<>(TipoQuarto.class);
+    private final Map<Vista, BigDecimal> suplementos = new EnumMap<>(Vista.class);
+    private boolean dadosCarregados;
+
+    /** Tudo o que o ecrã lê ao abrir, de uma vez, em segundo plano. */
+    private record DadosEcra(List<Quarto> quartos, List<Equipamento> equipamentos, List<Artigo> produtos,
+                             Map<TipoQuarto, Optional<ConfiguracaoTipoQuarto>> configuracoes,
+                             Map<Vista, BigDecimal> suplementos) {
+    }
     private final List<CheckBox> caixasEquipamentos = new ArrayList<>();
     /** Produtos do stock escolhidos para o quarto aberto (S6-05). */
     private final ObservableList<ProdutoQuarto> produtosEscolhidos = FXCollections.observableArrayList();
@@ -123,14 +142,33 @@ public class GestaoQuartosViewController {
         campoEquipPersonalizados.selectedProperty().addListener((observavel, antigo, novo) -> atualizarHeranca(true));
         campoVista.setOnAction(evento -> atualizarPrecoNoite());
         configurarProdutosStock();
-        try {
-            atualizarLista();
-            atualizarEquipamentos(new HashSet<>());
-            campoProdutoStock.setItems(FXCollections.observableArrayList(controller.consultarProdutosStock()));
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
         limparFormulario();
+        carregarDados();
+    }
+
+    /** Lê em segundo plano tudo o que o ecrã precisa e, no fim, mostra-o. */
+    private void carregarDados() {
+        mostrar("A carregar...", "");
+        SegundoPlano.executar("Configuração de quartos", () -> {
+                    Map<TipoQuarto, Optional<ConfiguracaoTipoQuarto>> lidas = new EnumMap<>(TipoQuarto.class);
+                    for (TipoQuarto tipo : TipoQuarto.values()) {
+                        lidas.put(tipo, configuracaoDoTipo(tipo));
+                    }
+                    return new DadosEcra(controller.consultarQuartos(), controller.consultarEquipamentos(),
+                            controller.consultarProdutosStock(), lidas, controller.consultarSuplementos());
+                },
+                dados -> {
+                    listaQuartos.setItems(FXCollections.observableArrayList(dados.quartos()));
+                    catalogoEquipamentos = new ArrayList<>(dados.equipamentos());
+                    campoProdutoStock.setItems(FXCollections.observableArrayList(dados.produtos()));
+                    configuracoes.putAll(dados.configuracoes());
+                    suplementos.putAll(dados.suplementos());
+                    dadosCarregados = true;
+                    atualizarEquipamentos(new HashSet<>());
+                    labelMensagem.setText("");
+                    limparFormulario();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Novo quarto". */
@@ -153,35 +191,36 @@ public class GestaoQuartosViewController {
             }
             preco = lido.get();
         }
-        try {
-            if (quartoSelecionado == null) {
-                criar(preco);
-            } else {
-                editar(preco);
-            }
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível guardar o quarto: " + e.getMessage(), COR_ERRO);
+        if (quartoSelecionado == null) {
+            criar(preco);
+        } else {
+            editar(preco);
         }
+    }
+
+    private void mostrarErroAoGuardar(RuntimeException erro) {
+        mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                ? erro.getMessage()
+                : "Não foi possível guardar o quarto: " + erro.getMessage(), COR_ERRO);
     }
 
     /** Chamado pelo botão "Adicionar equipamento": acrescenta ao catálogo e marca-o no quarto. */
     @FXML
     private void onAdicionarEquipamento() {
-        try {
-            Equipamento novo = controller.criarEquipamento(campoNovoEquipamento.getText());
-            Set<Integer> marcados = idsMarcados();
-            marcados.add(novo.getId());
-            atualizarEquipamentos(marcados);
-            campoNovoEquipamento.clear();
-            mostrar("Equipamento '" + novo.getNome() + "' adicionado. Carregue em Guardar para o associar ao quarto.",
-                    COR_SUCESSO);
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível adicionar o equipamento: " + e.getMessage(), COR_ERRO);
-        }
+        String nome = campoNovoEquipamento.getText();
+        SegundoPlano.gravar(labelMensagem, "Criar equipamento", () -> controller.criarEquipamento(nome),
+                novo -> {
+                    Set<Integer> marcados = idsMarcados();
+                    marcados.add(novo.getId());
+                    catalogoEquipamentos.add(novo);
+                    atualizarEquipamentos(marcados);
+                    campoNovoEquipamento.clear();
+                    mostrar("Equipamento '" + novo.getNome() + "' adicionado. Carregue em Guardar para o associar ao quarto.",
+                            COR_SUCESSO);
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível adicionar o equipamento: " + erro.getMessage(), COR_ERRO));
     }
 
     /**
@@ -239,22 +278,42 @@ public class GestaoQuartosViewController {
             mostrar("Número de quarto inválido. Escreva só o número, por exemplo 205.", COR_ERRO);
             return;
         }
-        Quarto criado = controller.criarQuartoDoTipo(numero.get(), campoLocal.getText(), campoTipo.getValue(),
-                campoVista.getValue(), precoPersonalizado, equipamentosProprios(), new ArrayList<>(produtosEscolhidos));
-        atualizarLista();
-        selecionarPorId(criado.getId());
-        mostrar("Quarto " + criado.getNumero() + " criado.", COR_SUCESSO);
+        // Os campos são lidos aqui, na thread do JavaFX; só a gravação corre em segundo plano.
+        String local = campoLocal.getText();
+        TipoQuarto tipo = campoTipo.getValue();
+        Vista vista = campoVista.getValue();
+        List<Equipamento> equipamentos = equipamentosProprios();
+        List<ProdutoQuarto> produtos = new ArrayList<>(produtosEscolhidos);
+        SegundoPlano.gravar(labelMensagem, "Criar quarto",
+                () -> controller.criarQuartoDoTipo(numero.get(), local, tipo, vista, precoPersonalizado,
+                        equipamentos, produtos),
+                criado -> atualizarLista(() -> {
+                    selecionarPorId(criado.getId());
+                    mostrar("Quarto " + criado.getNumero() + " criado.", COR_SUCESSO);
+                }),
+                this::mostrarErroAoGuardar);
     }
 
     private void editar(BigDecimal precoPersonalizado) {
-        controller.editarQuartoDoTipo(quartoSelecionado.getId(), campoLocal.getText(), campoTipo.getValue(),
-                campoVista.getValue(), campoAtivo.isSelected(), precoPersonalizado, equipamentosProprios(),
-                new ArrayList<>(produtosEscolhidos));
         int id = quartoSelecionado.getId();
         int numero = quartoSelecionado.getNumero();
-        atualizarLista();
-        selecionarPorId(id);
-        mostrar("Quarto " + numero + " guardado.", COR_SUCESSO);
+        String local = campoLocal.getText();
+        TipoQuarto tipo = campoTipo.getValue();
+        Vista vista = campoVista.getValue();
+        boolean ativo = campoAtivo.isSelected();
+        List<Equipamento> equipamentos = equipamentosProprios();
+        List<ProdutoQuarto> produtos = new ArrayList<>(produtosEscolhidos);
+        SegundoPlano.gravar(labelMensagem, "Guardar quarto",
+                () -> {
+                    controller.editarQuartoDoTipo(id, local, tipo, vista, ativo, precoPersonalizado, equipamentos,
+                            produtos);
+                    return null;
+                },
+                semResultado -> atualizarLista(() -> {
+                    selecionarPorId(id);
+                    mostrar("Quarto " + numero + " guardado.", COR_SUCESSO);
+                }),
+                this::mostrarErroAoGuardar);
     }
 
     private void configurarCombos() {
@@ -347,7 +406,11 @@ public class GestaoQuartosViewController {
             labelHeranca.setText("Escolha o tipo: o preço base e os equipamentos vêm da configuração do tipo.");
             return;
         }
-        Optional<ConfiguracaoTipoQuarto> configuracao = configuracaoDoTipo(tipo);
+        if (!dadosCarregados) {
+            labelHeranca.setText("A carregar a configuração dos tipos de quarto...");
+            return;
+        }
+        Optional<ConfiguracaoTipoQuarto> configuracao = configuracoes.getOrDefault(tipo, Optional.empty());
         if (configuracao.isEmpty()) {
             labelHeranca.setText("O tipo " + tipo.getNome() + " ainda não tem configuração. Defina-a em "
                     + "'Configuração por tipo de quarto' ou marque o preço e os equipamentos como próprios.");
@@ -370,6 +433,7 @@ public class GestaoQuartosViewController {
         }
     }
 
+    /** Lê a configuração de um tipo (chamado em segundo plano, ao abrir o ecrã). */
     private Optional<ConfiguracaoTipoQuarto> configuracaoDoTipo(TipoQuarto tipo) {
         try {
             return controller.consultarConfiguracaoTipo(tipo);
@@ -416,8 +480,14 @@ public class GestaoQuartosViewController {
         });
     }
 
-    private void atualizarLista() {
-        listaQuartos.setItems(FXCollections.observableArrayList(controller.consultarQuartos()));
+    /** Volta a ler a lista de quartos em segundo plano e depois corre {@code depois}. */
+    private void atualizarLista(Runnable depois) {
+        SegundoPlano.executar("Lista de quartos", controller::consultarQuartos,
+                quartos -> {
+                    listaQuartos.setItems(FXCollections.observableArrayList(quartos));
+                    depois.run();
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     private void selecionarPorId(int id) {
@@ -433,7 +503,7 @@ public class GestaoQuartosViewController {
     private void atualizarEquipamentos(Set<Integer> marcados) {
         caixasEquipamentos.clear();
         caixaEquipamentos.getChildren().clear();
-        for (Equipamento equipamento : controller.consultarEquipamentos()) {
+        for (Equipamento equipamento : catalogoEquipamentos) {
             CheckBox caixa = new CheckBox(equipamento.getNome());
             caixa.setUserData(equipamento);
             caixa.setSelected(marcados.contains(equipamento.getId()));
@@ -468,16 +538,14 @@ public class GestaoQuartosViewController {
     private void atualizarPrecoNoite() {
         Optional<BigDecimal> preco = Utils.converterDecimal(campoPreco.getText());
         Vista vista = campoVista.getValue();
-        if (preco.isEmpty() || preco.get().signum() < 0 || vista == null) {
+        if (preco.isEmpty() || preco.get().signum() < 0 || vista == null || !suplementos.containsKey(vista)) {
             labelPrecoNoite.setText("-");
             return;
         }
-        try {
-            labelPrecoNoite.setText(Utils.formatarPreco(controller.calcularPrecoNoite(preco.get(), vista))
-                    + " (preço base + " + Utils.formatarPreco(controller.obterSuplemento(vista)) + " da vista)");
-        } catch (RuntimeException e) {
-            labelPrecoNoite.setText("-");
-        }
+        // Os valores das vistas já foram lidos ao abrir o ecrã: escrever o preço não vai à base de dados.
+        BigDecimal suplemento = suplementos.get(vista);
+        labelPrecoNoite.setText(Utils.formatarPreco(Quarto.calcularPrecoNoite(preco.get(), suplemento))
+                + " (preço base + " + Utils.formatarPreco(suplemento) + " da vista)");
     }
 
     private void mostrar(String texto, String estilo) {

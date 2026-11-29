@@ -2,10 +2,11 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.CheckInCheckOutController;
 import com.hotel4you.hotel4you.Controller.GestaoReservasController;
-import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
+import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -13,11 +14,18 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.util.Duration;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * ViewController do ecrã de check-in e check-out ({@code CheckInCheckOutView.fxml}).
+ * <p>
+ * S7-05: a lista, o check-in e o check-out correm em segundo plano, para o ecrã não bloquear numa rede
+ * lenta. A pesquisa espera 300 ms depois da última tecla antes de ir à base de dados.
+ */
 public class CheckInCheckOutViewController {
 
     private static final String COR_ERRO = "-fx-text-fill: #b03a2e;";
@@ -29,6 +37,10 @@ public class CheckInCheckOutViewController {
     // Paginação
     private int pagina = 1;
     private final int TAMANHO_PAGINA = 10;
+    /** Espera depois da última tecla na pesquisa (S7-05). */
+    private final PauseTransition esperaPesquisa = new PauseTransition(Duration.millis(300));
+    /** Número do último pedido da lista; respostas de pedidos mais antigos são ignoradas. */
+    private int ultimoPedido = 0;
     @FXML
     private TextField campoPesquisa;
     @FXML
@@ -65,9 +77,11 @@ public class CheckInCheckOutViewController {
         });
 
         // Ao pesquisar, volta à primeira página.
+        // Só pesquisa quando o utilizador para de escrever (S7-05).
+        esperaPesquisa.setOnFinished(evento -> atualizarLista());
         campoPesquisa.textProperty().addListener((observavel, antigo, novo) -> {
                     pagina = 1;
-                    atualizarLista();
+                    esperaPesquisa.playFromStart();
                 });
 
         atualizarLista();
@@ -81,21 +95,14 @@ public class CheckInCheckOutViewController {
             mostrar("Escolha uma reserva na lista.", COR_ERRO);
             return;
         }
-        try {
-            CartaoMagnetico cartao = controller.fazerCheckIn(reserva.getId());
-            mostrar("Check-in efetuado na reserva n.º " + reserva.getId() + ". Cartão atribuído: n.º " + cartao.getNumero() + " (" + reserva.getQuarto() + ").", COR_SUCESSO);
-            atualizarLista();
-
-        }
-
-        catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-
-        }
-
-        catch (RuntimeException e) {
-            mostrar("Não foi possível fazer o check-in: " + e.getMessage(), COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Check-in", () -> controller.fazerCheckIn(reserva.getId()),
+                cartao -> {
+                    mostrar("Check-in efetuado na reserva n.º " + reserva.getId() + ". Cartão atribuído: n.º " + cartao.getNumero() + " (" + reserva.getQuarto() + ").", COR_SUCESSO);
+                    atualizarLista();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível fazer o check-in: " + erro.getMessage(), COR_ERRO));
     }
 
     // Fazer check-out
@@ -106,27 +113,20 @@ public class CheckInCheckOutViewController {
             mostrar("Escolha uma reserva na lista.", COR_ERRO);
             return;
         }
-        try {
-            Reserva atualizada = controller.fazerCheckOut(reserva.getId());
-            String cartao = "";
+        SegundoPlano.gravar(labelMensagem, "Check-out", () -> controller.fazerCheckOut(reserva.getId()),
+                atualizada -> {
+                    String cartao = "";
 
-            if (atualizada.getCartao() != null) {
-                cartao = "O cartão n.º " + atualizada.getCartao().getNumero() + " foi desativado. ";
-            }
+                    if (atualizada.getCartao() != null) {
+                        cartao = "O cartão n.º " + atualizada.getCartao().getNumero() + " foi desativado. ";
+                    }
 
-            mostrar("Check-out efetuado na reserva n.º " + atualizada.getId() + ". " + cartao + "O " + atualizada.getQuarto() + " ficou livre.", COR_SUCESSO);
-            atualizarLista();
-
-        }
-
-        catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-
-        }
-
-        catch (RuntimeException e) {
-            mostrar("Não foi possível fazer o check-out: " + e.getMessage(), COR_ERRO);
-        }
+                    mostrar("Check-out efetuado na reserva n.º " + atualizada.getId() + ". " + cartao + "O " + atualizada.getQuarto() + " ficou livre.", COR_SUCESSO);
+                    atualizarLista();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível fazer o check-out: " + erro.getMessage(), COR_ERRO));
     }
 
     // Voltar ao menu
@@ -135,46 +135,56 @@ public class CheckInCheckOutViewController {
         Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
     }
 
-    // Atualizar lista com paginação
+    // Atualizar lista com paginação (a consulta corre em segundo plano)
     private void atualizarLista() {
-        try {
+        esperaPesquisa.stop();
+        int pedido = ++ultimoPedido;
+        String pesquisa = campoPesquisa.getText();
+        labelPagina.setText("A carregar...");
+        SegundoPlano.executar("Reservas para check-in/check-out",
+                () -> reservasController.consultarReservas(pesquisa),
+                reservas -> {
+                    if (pedido == ultimoPedido) {
+                        mostrarPagina(reservas);
+                    }
+                },
+                erro -> {
+                    if (pedido == ultimoPedido) {
+                        labelPagina.setText("");
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
+    }
 
-            List<Reserva> reservas = reservasController.consultarReservas(campoPesquisa.getText());
+    private void mostrarPagina(List<Reserva> reservas) {
+        int totalReservas = reservas.size();
+        int totalPaginas = (totalReservas + TAMANHO_PAGINA - 1) / TAMANHO_PAGINA;
 
-            int totalReservas = reservas.size();
-            int totalPaginas = (totalReservas + TAMANHO_PAGINA - 1) / TAMANHO_PAGINA;
-
-            if (totalPaginas == 0) {
-                totalPaginas = 1;
-            }
-
-            if (pagina > totalPaginas) {
-                pagina = totalPaginas;
-            }
-
-            int inicio = (pagina - 1) * TAMANHO_PAGINA;
-            int fim = inicio + TAMANHO_PAGINA;
-
-            if (fim > totalReservas) {
-                fim = totalReservas;
-            }
-
-            List<Reserva> reservasPagina = new ArrayList<>();
-
-            for (int i = inicio; i < fim; i++) {
-                reservasPagina.add(reservas.get(i));
-            }
-
-            listaReservas.setItems(FXCollections.observableArrayList(reservasPagina));
-            labelPagina.setText("Página " + pagina + " de " + totalPaginas + " (" + totalReservas + " reservas)");
-            botaoAnterior.setDisable(pagina <= 1);
-            botaoSeguinte.setDisable(pagina >= totalPaginas);
-
+        if (totalPaginas == 0) {
+            totalPaginas = 1;
         }
 
-        catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
+        if (pagina > totalPaginas) {
+            pagina = totalPaginas;
         }
+
+        int inicio = (pagina - 1) * TAMANHO_PAGINA;
+        int fim = inicio + TAMANHO_PAGINA;
+
+        if (fim > totalReservas) {
+            fim = totalReservas;
+        }
+
+        List<Reserva> reservasPagina = new ArrayList<>();
+
+        for (int i = inicio; i < fim; i++) {
+            reservasPagina.add(reservas.get(i));
+        }
+
+        listaReservas.setItems(FXCollections.observableArrayList(reservasPagina));
+        labelPagina.setText("Página " + pagina + " de " + totalPaginas + " (" + totalReservas + " reservas)");
+        botaoAnterior.setDisable(pagina <= 1);
+        botaoSeguinte.setDisable(pagina >= totalPaginas);
     }
 
     // Página anterior

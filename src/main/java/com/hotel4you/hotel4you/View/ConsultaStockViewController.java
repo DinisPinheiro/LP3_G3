@@ -25,6 +25,9 @@ import java.util.List;
  * <p>
  * S6-04: mostra o stock real e o disponível (o real menos o que está em uso nas reservas), se o produto é
  * consumível e o histórico de saídas; o botão "Dar saída de stock" abre a janela {@code SaidaStockView.fxml}.
+ * <p>
+ * S7-02: o stock mostra as unidades (ex.: "25 un (2 cx + 5 un)") e a conversão de cada produto; o botão
+ * "Unidades dos produtos" abre a janela {@code UnidadesProdutosView.fxml}.
  */
 public class ConsultaStockViewController {
 
@@ -52,6 +55,8 @@ public class ConsultaStockViewController {
     private TableColumn<Artigo, String> colunaConsumivel;
     @FXML
     private TableColumn<Artigo, String> colunaUnidade;
+    @FXML
+    private TableColumn<Artigo, String> colunaConversao;
     @FXML
     private TableColumn<Artigo, String> colunaPreco;
     @FXML
@@ -86,12 +91,14 @@ public class ConsultaStockViewController {
     @FXML
     private void initialize() {
         colunaArtigo.setCellValueFactory(c -> texto(c.getValue().getNome()));
-        colunaQuantidade.setCellValueFactory(c -> texto(String.valueOf(c.getValue().getQuantidadeAtual())));
+        // S7-02: o stock real em unidades e, se houver conversão, em caixas.
+        colunaQuantidade.setCellValueFactory(c -> texto(c.getValue().descreverQuantidade(c.getValue().getQuantidadeAtual())));
         // Stock real: o total do hotel. Disponível: o real menos o que está em uso nas reservas (S6-04).
         colunaEmUso.setCellValueFactory(c -> texto(String.valueOf(c.getValue().getQuantidadeReservada())));
         colunaDisponivel.setCellValueFactory(c -> texto(String.valueOf(c.getValue().getQuantidadeDisponivel())));
         colunaConsumivel.setCellValueFactory(c -> texto(c.getValue().isConsumivel() ? "Sim" : "Não"));
         colunaUnidade.setCellValueFactory(c -> texto(c.getValue().getUnidade()));
+        colunaConversao.setCellValueFactory(c -> texto(c.getValue().descreverConversao()));
         // Último preço unitário (sem taxa) e taxa de imposto, vindos da última entrada por XML (S5-04).
         colunaPreco.setCellValueFactory(c -> texto(formatarPreco(c.getValue())));
         colunaTaxa.setCellValueFactory(c -> texto(c.getValue().getTaxaPercentagem() == null
@@ -124,6 +131,18 @@ public class ConsultaStockViewController {
         onAtualizar();
     }
 
+    /** Chamado pelo botão "Unidades dos produtos" (S7-02): abre a janela das conversões e, ao fechar, atualiza. */
+    @FXML
+    private void onUnidades() {
+        try {
+            Navegador.abrirJanela("UnidadesProdutosView.fxml", "Hotel4You - Unidades dos produtos");
+        } catch (RuntimeException e) {
+            labelMensagem.setText(e.getMessage());
+            labelMensagem.setStyle(COR_ERRO);
+        }
+        onAtualizar();
+    }
+
     /** Chamado pelo botão "Consumível sim/não": troca a indicação do produto selecionado. */
     @FXML
     private void onTrocarConsumivel() {
@@ -134,21 +153,31 @@ public class ConsultaStockViewController {
             return;
         }
         boolean consumivel = !artigo.isConsumivel();
-        try {
-            controller.definirConsumivel(artigo.getId(), consumivel);
-            onAtualizar();
-            labelMensagem.setText("'" + artigo.getNome() + "' " + (consumivel
-                    ? "é consumível: no check-out sai do stock." : "não é consumível: no check-out volta ao stock."));
-            labelMensagem.setStyle(COR_SUCESSO);
-        } catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-            labelMensagem.setStyle(COR_ERRO);
-        }
+        SegundoPlano.gravar(labelMensagem, "Trocar consumível",
+                () -> {
+                    controller.definirConsumivel(artigo.getId(), consumivel);
+                    return null;
+                },
+                // A mensagem aparece depois de a tabela ser lida de novo, para não ser apagada (S7-05).
+                semResultado -> atualizar(() -> {
+                    labelMensagem.setText("'" + artigo.getNome() + "' " + (consumivel
+                            ? "é consumível: no check-out sai do stock." : "não é consumível: no check-out volta ao stock."));
+                    labelMensagem.setStyle(COR_SUCESSO);
+                }),
+                erro -> {
+                    labelMensagem.setText(erro.getMessage());
+                    labelMensagem.setStyle(COR_ERRO);
+                });
     }
 
     /** Chamado pelo botão "Atualizar" e ao abrir o ecrã. */
     @FXML
     private void onAtualizar() {
+        atualizar(() -> { });
+    }
+
+    /** Lê o stock e as saídas em segundo plano, mostra-os e depois corre {@code depois}. */
+    private void atualizar(Runnable depois) {
         labelMensagem.setStyle("");
         labelMensagem.setText("A carregar...");
         SegundoPlano.executar("Stock do hotel",
@@ -157,6 +186,7 @@ public class ConsultaStockViewController {
                     tabelaStock.setItems(FXCollections.observableArrayList(dados.artigos()));
                     tabelaSaidas.setItems(FXCollections.observableArrayList(dados.saidas()));
                     labelMensagem.setText("");
+                    depois.run();
                 },
                 erro -> {
                     labelMensagem.setText(erro.getMessage());

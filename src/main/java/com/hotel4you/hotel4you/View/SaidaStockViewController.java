@@ -2,7 +2,6 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.GestaoStockController;
 import com.hotel4you.hotel4you.Model.Artigo;
-import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import javafx.collections.FXCollections;
@@ -79,18 +78,20 @@ public class SaidaStockViewController {
             mostrar("Quantidade inválida. Escreva um número inteiro, por exemplo 1.", COR_ERRO);
             return;
         }
-        try {
-            MovimentoStock saida = controller.darSaida(artigo.getId(), quantidade.get(), campoJustificacao.getText());
-            mostrar("Saída registada: " + saida.getQuantidade() + " " + artigo.getUnidade() + " de '"
-                    + artigo.getNome() + "'.", COR_SUCESSO);
-            campoQuantidade.clear();
-            campoJustificacao.clear();
-            carregarProdutos();
-        } catch (IllegalArgumentException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível registar a saída: " + e.getMessage(), COR_ERRO);
-        }
+        String justificacao = campoJustificacao.getText();
+        // A gravação corre em segundo plano (S7-05), com a janela desativada até terminar.
+        SegundoPlano.gravar(labelMensagem, "Saída de stock",
+                () -> controller.darSaida(artigo.getId(), quantidade.get(), justificacao),
+                saida -> {
+                    mostrar("Saída registada: " + saida.getQuantidade() + " " + artigo.getUnidade() + " de '"
+                            + artigo.getNome() + "'.", COR_SUCESSO);
+                    campoQuantidade.clear();
+                    campoJustificacao.clear();
+                    carregarProdutos();
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível registar a saída: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Fechar". */

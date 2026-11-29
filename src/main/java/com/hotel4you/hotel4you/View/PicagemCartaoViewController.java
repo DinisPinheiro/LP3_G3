@@ -102,7 +102,8 @@ public class PicagemCartaoViewController {
         Integer numeroQuarto = quarto;
 
         botaoPicar.setDisable(true);
-        SegundoPlano.executar(
+        SegundoPlano.gravar(
+                botaoPicar,
                 "Picagem de cartão",
                 () -> controller.picar(cartao, nif, codigoLocal, numeroQuarto),
                 passagem -> {

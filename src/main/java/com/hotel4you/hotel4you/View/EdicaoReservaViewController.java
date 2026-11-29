@@ -7,6 +7,7 @@ import com.hotel4you.hotel4you.Model.ProdutoReserva;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -20,12 +21,16 @@ import javafx.util.StringConverter;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Janela de consulta e edição de reservas.
  * <p>
  * S6-05: nas reservas pendentes ou com check-in também se muda a quantidade dos produtos do stock
  * (por exemplo, 1 toalha para uma só pessoa num quarto duplo); o stock disponível é ajustado.
+ * <p>
+ * S7-05: as consultas e as alterações correm em segundo plano, para a janela não bloquear numa rede lenta.
  */
 public class EdicaoReservaViewController {
 
@@ -160,68 +165,78 @@ public class EdicaoReservaViewController {
     }
 
     /**
-     * Atualiza a lista de reservas.
+     * Atualiza a lista de reservas (em segundo plano, S7-05).
      */
     @FXML
     private void atualizarReservas() {
+        SegundoPlano.executar("Reservas para editar", controller::listarReservas,
+                reservas -> listaReservas.setItems(FXCollections.observableArrayList(reservas)),
+                erro -> labelMensagem.setText(erro.getMessage()));
+    }
 
-        try {
-            List<Reserva> reservas = controller.listarReservas();
-            listaReservas.setItems(FXCollections.observableArrayList(reservas));
-        }
-
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+    /** O que a janela precisa de ler para mostrar uma reserva, lido de uma vez em segundo plano. */
+    private record DadosReserva(Reserva reserva, List<Servico> servicos, List<Artigo> produtos) {
     }
 
     /**
      * Mostra todos os detalhes da reserva.
      */
     private void mostrarReserva(int id) {
+        mostrarReserva(id, reserva -> { });
+    }
 
-        try {
-            reservaSelecionada = controller.consultarReserva(id);
-            labelHospede.setText("Hóspede: " + reservaSelecionada.getCliente().getNome());
-            labelQuarto.setText("Quarto: " + reservaSelecionada.getQuarto().getNumero() + " - " + reservaSelecionada.getQuarto().getTipo());
-            labelDatas.setText("Entrada: " + reservaSelecionada.getDataEntrada() + " | Saída: " + reservaSelecionada.getDataSaida());
-            labelEstado.setText("Estado: " + reservaSelecionada.getEstado());
+    /**
+     * Lê a reserva, os serviços e os produtos em segundo plano e mostra-os. Depois chama {@code depois}
+     * (por exemplo, para mostrar a mensagem de sucesso de uma alteração).
+     */
+    private void mostrarReserva(int id, Consumer<Reserva> depois) {
+        SegundoPlano.executar("Detalhes da reserva",
+                () -> new DadosReserva(controller.consultarReserva(id), controller.listarServicos(),
+                        controller.listarProdutosStock()),
+                dados -> {
+                    preencherReserva(dados);
+                    depois.accept(dados.reserva());
+                },
+                erro -> labelMensagem.setText(erro.getMessage()));
+    }
 
-            atualizarDetalhes();
-            boolean podeEditarDatas = reservaSelecionada.podeEditarDatas();
-            boolean aposCheckIn = reservaSelecionada.getEstado() == com.hotel4you.hotel4you.Model.enums.EstadoReserva.CHECK_IN;
-            campoEntrada.setValue(reservaSelecionada.getDataEntrada());
-            campoSaida.setValue(reservaSelecionada.getDataSaida());
-            // Depois do check-in só se pode mudar a saída.
-            campoEntrada.setDisable(!podeEditarDatas || aposCheckIn);
-            campoSaida.setDisable(!podeEditarDatas);
-            botaoAlterarDatas.setDisable(!podeEditarDatas);
-            boolean podeEditar = reservaSelecionada.podeEditarServicos();
+    private void preencherReserva(DadosReserva dados) {
+        reservaSelecionada = dados.reserva();
+        labelHospede.setText("Hóspede: " + reservaSelecionada.getCliente().getNome());
+        labelQuarto.setText("Quarto: " + reservaSelecionada.getQuarto().getNumero() + " - " + reservaSelecionada.getQuarto().getTipo());
+        labelDatas.setText("Entrada: " + reservaSelecionada.getDataEntrada() + " | Saída: " + reservaSelecionada.getDataSaida());
+        labelEstado.setText("Estado: " + reservaSelecionada.getEstado());
 
-            botaoAdicionar.setDisable(!podeEditar);
-            botaoRemover.setDisable(!podeEditar);
-            campoServico.setDisable(!podeEditar);
-            campoQuantidade.setDisable(!podeEditar);
-            campoServico.setItems(FXCollections.observableArrayList(controller.listarServicos()));
+        atualizarDetalhes();
+        boolean podeEditarDatas = reservaSelecionada.podeEditarDatas();
+        boolean aposCheckIn = reservaSelecionada.getEstado() == com.hotel4you.hotel4you.Model.enums.EstadoReserva.CHECK_IN;
+        campoEntrada.setValue(reservaSelecionada.getDataEntrada());
+        campoSaida.setValue(reservaSelecionada.getDataSaida());
+        // Depois do check-in só se pode mudar a saída.
+        campoEntrada.setDisable(!podeEditarDatas || aposCheckIn);
+        campoSaida.setDisable(!podeEditarDatas);
+        botaoAlterarDatas.setDisable(!podeEditarDatas);
+        boolean podeEditar = reservaSelecionada.podeEditarServicos();
 
-            boolean podeEditarProdutos = reservaSelecionada.podeEditarProdutos();
-            botaoAlterarProduto.setDisable(!podeEditarProdutos);
-            botaoRemoverProduto.setDisable(!podeEditarProdutos);
-            campoProduto.setDisable(!podeEditarProdutos);
-            campoQuantidadeProduto.setDisable(!podeEditarProdutos);
-            campoProduto.setItems(FXCollections.observableArrayList(controller.listarProdutosStock()));
+        botaoAdicionar.setDisable(!podeEditar);
+        botaoRemover.setDisable(!podeEditar);
+        campoServico.setDisable(!podeEditar);
+        campoQuantidade.setDisable(!podeEditar);
+        campoServico.setItems(FXCollections.observableArrayList(dados.servicos()));
 
-            if (podeEditar) {
-                labelMensagem.setText("Pode acrescentar ou remover serviços, alterar os produtos e alterar as datas.");
-            } else if (podeEditarProdutos) {
-                labelMensagem.setText("Os serviços só se editam depois do check-in; os produtos e as datas já se podem alterar.");
-            } else {
-                labelMensagem.setText("Esta reserva não pode ser editada.");
-            }
-        }
+        boolean podeEditarProdutos = reservaSelecionada.podeEditarProdutos();
+        botaoAlterarProduto.setDisable(!podeEditarProdutos);
+        botaoRemoverProduto.setDisable(!podeEditarProdutos);
+        campoProduto.setDisable(!podeEditarProdutos);
+        campoQuantidadeProduto.setDisable(!podeEditarProdutos);
+        campoProduto.setItems(FXCollections.observableArrayList(dados.produtos()));
 
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
+        if (podeEditar) {
+            labelMensagem.setText("Pode acrescentar ou remover serviços, alterar os produtos e alterar as datas.");
+        } else if (podeEditarProdutos) {
+            labelMensagem.setText("Os serviços só se editam depois do check-in; os produtos e as datas já se podem alterar.");
+        } else {
+            labelMensagem.setText("Esta reserva não pode ser editada.");
         }
     }
 
@@ -244,6 +259,21 @@ public class EdicaoReservaViewController {
     }
 
     /**
+     * Grava uma alteração da reserva em segundo plano e, se correr bem, volta a ler a reserva e mostra
+     * a mensagem (S7-05).
+     */
+    private void gravarAlteracao(String descricao, Runnable alteracao, int id, Function<Reserva, String> mensagem) {
+        labelMensagem.setText("A gravar...");
+        SegundoPlano.gravar(labelMensagem, descricao,
+                () -> {
+                    alteracao.run();
+                    return null;
+                },
+                semResultado -> mostrarReserva(id, reserva -> labelMensagem.setText(mensagem.apply(reserva))),
+                erro -> labelMensagem.setText(erro.getMessage()));
+    }
+
+    /**
      * Acrescenta um serviço à reserva.
      */
     @FXML
@@ -254,23 +284,24 @@ public class EdicaoReservaViewController {
             return;
         }
 
+        Servico servico = campoServico.getValue();
+        int quantidade;
         try {
-            Servico servico = campoServico.getValue();
-            int quantidade = Integer.parseInt(campoQuantidade.getText().trim());
-            controller.adicionarServico(reservaSelecionada.getId(), servico, quantidade);
-            mostrarReserva(reservaSelecionada.getId());
-            campoQuantidade.clear();
-            campoServico.getSelectionModel().clearSelection();
-            labelMensagem.setText("Serviço adicionado com sucesso.");
+            quantidade = Integer.parseInt(campoQuantidade.getText().trim());
         }
 
         catch (NumberFormatException e) {
             labelMensagem.setText("Introduza uma quantidade válida.");
+            return;
         }
 
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+        int id = reservaSelecionada.getId();
+        gravarAlteracao("Adicionar serviço à reserva", () -> controller.adicionarServico(id, servico, quantidade), id,
+                reserva -> {
+                    campoQuantidade.clear();
+                    campoServico.getSelectionModel().clearSelection();
+                    return "Serviço adicionado com sucesso.";
+                });
     }
 
     /**
@@ -292,16 +323,9 @@ public class EdicaoReservaViewController {
             return;
         }
 
-        try {
-            controller.removerServico(reservaSelecionada.getId(), indice);
-            mostrarReserva(reservaSelecionada.getId());
-            labelMensagem.setText("Serviço removido com sucesso.");
-
-        }
-
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+        int id = reservaSelecionada.getId();
+        gravarAlteracao("Remover serviço da reserva", () -> controller.removerServico(id, indice), id,
+                reserva -> "Serviço removido com sucesso.");
     }
 
     /**
@@ -322,25 +346,26 @@ public class EdicaoReservaViewController {
             return;
         }
 
+        int quantidade;
         try {
-            int quantidade = Integer.parseInt(campoQuantidadeProduto.getText().trim());
-            controller.alterarProduto(reservaSelecionada.getId(), artigo.getId(), quantidade);
-            mostrarReserva(reservaSelecionada.getId());
-            campoQuantidadeProduto.clear();
-            labelMensagem.setText(quantidade == 0 ? "Produto retirado da reserva." : "Quantidade do produto alterada.");
+            quantidade = Integer.parseInt(campoQuantidadeProduto.getText().trim());
         }
 
         catch (NumberFormatException e) {
             labelMensagem.setText("Introduza uma quantidade válida (0 retira o produto).");
+            return;
         }
 
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+        int id = reservaSelecionada.getId();
+        gravarAlteracao("Alterar produto da reserva", () -> controller.alterarProduto(id, artigo.getId(), quantidade), id,
+                reserva -> {
+                    campoQuantidadeProduto.clear();
+                    return quantidade == 0 ? "Produto retirado da reserva." : "Quantidade do produto alterada.";
+                });
     }
 
     /**
-     * Retira da reserva o produto selecionado na lista; volta ao stock disponível.
+     * Retira da reserva o produto selecionado na lista; com check-in volta ao stock disponível.
      */
     @FXML
     private void onRemoverProduto() {
@@ -356,16 +381,11 @@ public class EdicaoReservaViewController {
             return;
         }
 
-        try {
-            ProdutoReserva produto = reservaSelecionada.getProdutos().get(indice);
-            controller.alterarProduto(reservaSelecionada.getId(), produto.getArtigo().getId(), 0);
-            mostrarReserva(reservaSelecionada.getId());
-            labelMensagem.setText("Produto retirado da reserva.");
-        }
-
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+        ProdutoReserva produto = reservaSelecionada.getProdutos().get(indice);
+        int id = reservaSelecionada.getId();
+        gravarAlteracao("Retirar produto da reserva",
+                () -> controller.alterarProduto(id, produto.getArtigo().getId(), 0), id,
+                reserva -> "Produto retirado da reserva.");
     }
 
     /**
@@ -387,18 +407,12 @@ public class EdicaoReservaViewController {
             return;
         }
 
-        try {
-            controller.alterarDatas(reservaSelecionada.getId(), entrada, saida);
-            int id = reservaSelecionada.getId();
-            atualizarReservas();
-            mostrarReserva(id);
-            labelMensagem.setText("Datas alteradas com sucesso. Novo valor total: "
-                    + reservaSelecionada.calcularTotal() + " €.");
-        }
-
-        catch (RuntimeException e) {
-            labelMensagem.setText(e.getMessage());
-        }
+        int id = reservaSelecionada.getId();
+        gravarAlteracao("Alterar datas da reserva", () -> controller.alterarDatas(id, entrada, saida), id,
+                reserva -> {
+                    atualizarReservas();
+                    return "Datas alteradas com sucesso. Novo valor total: " + reserva.calcularTotal() + " €.";
+                });
     }
 
     /**
@@ -412,4 +426,4 @@ public class EdicaoReservaViewController {
                 "Hotel4You"
         );
     }
-}
+}
