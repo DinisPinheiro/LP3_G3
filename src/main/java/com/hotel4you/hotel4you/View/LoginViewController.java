@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.View;
 import com.hotel4you.hotel4you.Controller.LoginController;
 import com.hotel4you.hotel4you.Controller.AcessoDadosException;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Label;
@@ -31,20 +32,28 @@ public class LoginViewController {
         this.loginController = loginController;
     }
 
-    /** Chamado pelo botão "Entrar" (ou Enter na palavra-chave). */
+    /**
+     * Chamado pelo botão "Entrar" (ou Enter na palavra-chave). A consulta corre em segundo plano (S7-05),
+     * com o ecrã desativado até haver resposta, para a janela não bloquear numa rede lenta.
+     */
     @FXML
     private void onEntrar() {
-        try {
-            if (loginController.autenticar(campoUsername.getText(), campoPassword.getText())) {
-                Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
-            } else {
-                labelErro.setText("Utilizador ou palavra-chave inválidos. Tente novamente.");
-                campoPassword.clear();
-                campoPassword.requestFocus();
-            }
-        } catch (AcessoDadosException e) {
-            labelErro.setText("Não foi possível aceder aos dados: " + e.getMessage());
-        }
+        String username = campoUsername.getText();
+        String password = campoPassword.getText();
+        labelErro.setText("A entrar...");
+        SegundoPlano.executar(labelErro, "Login", () -> loginController.autenticar(username, password),
+                entrou -> {
+                    if (entrou) {
+                        Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
+                    } else {
+                        labelErro.setText("Utilizador ou palavra-chave inválidos. Tente novamente.");
+                        campoPassword.clear();
+                        campoPassword.requestFocus();
+                    }
+                },
+                erro -> labelErro.setText(erro instanceof AcessoDadosException
+                        ? "Não foi possível aceder aos dados: " + erro.getMessage()
+                        : erro.getMessage()));
     }
 
     /** Chamado pelo botão "Picar cartão": abre a janela de picagem, que não precisa de login (S6-06). */

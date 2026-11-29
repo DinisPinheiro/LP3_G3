@@ -8,9 +8,9 @@ import com.hotel4you.hotel4you.Model.encomenda.FornecedorEncomenda;
 import com.hotel4you.hotel4you.Model.encomenda.LinhaEncomenda;
 import com.hotel4you.hotel4you.Model.encomenda.TotaisEncomenda;
 import com.hotel4you.hotel4you.Utils.ErroXml;
+import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
 import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
-import com.hotel4you.hotel4you.Utils.XsdEmFaltaException;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
  * {@link ImportacaoFornecedorController}. Primeiro escolhe o ficheiro (XML ou JSON, na mesma janela) e, para
  * os XML, a seguir o XSD (que fica guardado para os XML seguintes; o JSON não usa XSD). Um ficheiro inválido mostra a linha e o motivo de cada erro; diferenças de
  * IVA ou de totais mostram um aviso mas deixam enviar. Nenhum erro fecha a aplicação.
+ * <p>
+ * S7-05: a leitura, a validação e o envio correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class ImportacaoFornecedorViewController {
 
@@ -178,19 +180,23 @@ public class ImportacaoFornecedorViewController {
         if (ficheiro == null) {
             return;
         }
-        try {
-            controller.importarXsd(ficheiro.toPath());
-            mostrarXsd();
-            if (ficheiroEscolhido != null) {
-                validar(ficheiroEscolhido);
-            } else {
-                limparResultado();
-                mostrar("XSD importado. Escolha agora o ficheiro XML ou JSON.", COR_SUCESSO);
-            }
-        } catch (RuntimeException e) {
-            // Inclui o XSD inválido: a mensagem diz o motivo.
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        Path caminho = ficheiro.toPath();
+        SegundoPlano.gravar(labelMensagem, "Importar XSD",
+                () -> {
+                    controller.importarXsd(caminho);
+                    return controller.descreverXsd();
+                },
+                descricaoXsd -> {
+                    labelXsd.setText(descricaoXsd);
+                    if (ficheiroEscolhido != null) {
+                        validar(ficheiroEscolhido);
+                    } else {
+                        limparResultado();
+                        mostrar("XSD importado. Escolha agora o ficheiro XML ou JSON.", COR_SUCESSO);
+                    }
+                },
+                // Inclui o XSD inválido: a mensagem diz o motivo.
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Enviar ao hotel". */
@@ -199,57 +205,71 @@ public class ImportacaoFornecedorViewController {
         if (ficheiroValido == null) {
             return;
         }
-        try {
-            ImportacaoFornecedor enviada = controller.enviar(ficheiroValido, checkAtualizarFicha.isSelected());
-            limparResultado();
-            ficheiroEscolhido = null;
-            labelFicheiro.setText("Nenhum ficheiro escolhido.");
-            mostrar("Ficheiro enviado: encomenda " + enviada.getNumeroEncomenda()
-                    + ". Fica pendente até o hotel o aprovar.", COR_SUCESSO);
-            mostrarFornecedor();
-        } catch (XmlInvalidoException e) {
-            mostrarErros(e.getErros());
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        Path caminho = ficheiroValido;
+        boolean atualizarFicha = checkAtualizarFicha.isSelected();
+        SegundoPlano.gravar(labelMensagem, "Enviar encomenda", () -> controller.enviar(caminho, atualizarFicha),
+                enviada -> {
+                    limparResultado();
+                    ficheiroEscolhido = null;
+                    labelFicheiro.setText("Nenhum ficheiro escolhido.");
+                    mostrar("Ficheiro enviado: encomenda " + enviada.getNumeroEncomenda()
+                            + ". Fica pendente até o hotel o aprovar.", COR_SUCESSO);
+                    mostrarFornecedor();
+                },
+                erro -> {
+                    if (erro instanceof XmlInvalidoException invalido) {
+                        mostrarErros(invalido.getErros());
+                    } else {
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
     }
 
     private void validar(Path caminho) {
         limparResultado();
         ficheiroEscolhido = caminho;
         labelFicheiro.setText(caminho.getFileName().toString());
-        try {
-            mostrarDados(controller.lerEncomenda(caminho));
-            ficheiroValido = caminho;
-            botaoEnviar.setDisable(false);
-        } catch (XsdEmFaltaException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (XmlInvalidoException e) {
-            mostrarErros(e.getErros());
-        } catch (RuntimeException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        }
+        mostrar("A validar o ficheiro...", "");
+        SegundoPlano.executar("Validar ficheiro do fornecedor", () -> controller.lerEncomenda(caminho),
+                encomenda -> {
+                    labelMensagem.setText("");
+                    mostrarDados(encomenda);
+                    ficheiroValido = caminho;
+                    botaoEnviar.setDisable(false);
+                },
+                erro -> {
+                    if (erro instanceof XmlInvalidoException invalido) {
+                        mostrarErros(invalido.getErros());
+                    } else {
+                        // Inclui o XSD em falta (XsdEmFaltaException): a mensagem diz o que fazer.
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
+    }
+
+    /** O que o ecrã mostra sobre o fornecedor, lido de uma vez em segundo plano. */
+    private record DadosFornecedor(Fornecedor fornecedor, List<ImportacaoFornecedor> importacoes, String xsd) {
     }
 
     private void mostrarFornecedor() {
-        try {
-            Fornecedor fornecedor = controller.obterFornecedorAtual();
-            labelFornecedor.setText("Fornecedor: " + fornecedor.getNome() + " (" + fornecedor.getIdentificador() + ")"
-                    + moradaEmTexto(fornecedor));
-            // Conta base ainda sem morada: sugere preencher a ficha com os dados do primeiro XML.
-            checkAtualizarFicha.setSelected(fornecedor.getMorada().isEmpty() && fornecedor.getCidade().isEmpty());
-            tabelaImportacoes.setItems(FXCollections.observableArrayList(controller.listarMinhasImportacoes()));
-            mostrarXsd();
-        } catch (RuntimeException e) {
-            labelFornecedor.setText(e.getMessage());
-            labelFornecedor.setStyle(COR_ERRO);
-            botaoEscolher.setDisable(true);
-            botaoEscolherXsd.setDisable(true);
-        }
-    }
-
-    private void mostrarXsd() {
-        labelXsd.setText(controller.descreverXsd());
+        SegundoPlano.executar("Dados do fornecedor",
+                () -> new DadosFornecedor(controller.obterFornecedorAtual(), controller.listarMinhasImportacoes(),
+                        controller.descreverXsd()),
+                dados -> {
+                    Fornecedor fornecedor = dados.fornecedor();
+                    labelFornecedor.setText("Fornecedor: " + fornecedor.getNome() + " (" + fornecedor.getIdentificador() + ")"
+                            + moradaEmTexto(fornecedor));
+                    // Conta base ainda sem morada: sugere preencher a ficha com os dados do primeiro XML.
+                    checkAtualizarFicha.setSelected(fornecedor.getMorada().isEmpty() && fornecedor.getCidade().isEmpty());
+                    tabelaImportacoes.setItems(FXCollections.observableArrayList(dados.importacoes()));
+                    labelXsd.setText(dados.xsd());
+                },
+                erro -> {
+                    labelFornecedor.setText(erro.getMessage());
+                    labelFornecedor.setStyle(COR_ERRO);
+                    botaoEscolher.setDisable(true);
+                    botaoEscolherXsd.setDisable(true);
+                });
     }
 
     private static String moradaEmTexto(Fornecedor fornecedor) {

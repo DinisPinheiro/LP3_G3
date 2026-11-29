@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.Cliente;
+import com.hotel4you.hotel4you.Model.Pagina;
 
 import java.util.Comparator;
 import java.util.List;
@@ -60,6 +61,35 @@ public interface ClienteDAO extends DAO<Cliente> {
      */
     default int contar(String pesquisa) {
         return (int) listarTodos().stream().filter(cliente -> corresponde(cliente, pesquisa)).count();
+    }
+
+    /**
+     * Conta os clientes da pesquisa e lê a página pedida, de uma só vez (S7-05). Se a página pedida já
+     * não existir (por exemplo, a pesquisa ficou com menos resultados), devolve a última. Os DAO sobre
+     * bases de dados fazem a contagem e a página na mesma ligação, para poupar uma ida ao servidor.
+     *
+     * @param pesquisa texto a procurar; vazio ou nulo devolve todos
+     * @param pagina   número da página pedida, a começar em 0
+     * @param tamanho  máximo de clientes por página (pelo menos 1)
+     * @return a página, com o total de clientes da pesquisa
+     * @throws DAOException se não for possível ler
+     */
+    default Pagina<Cliente> lerPagina(String pesquisa, int pagina, int tamanho) {
+        int total = contar(pesquisa);
+        int numero = numeroValido(pagina, tamanho, total);
+        List<Cliente> clientes = total == 0 ? List.of() : listarPagina(pesquisa, numero, tamanho);
+        return new Pagina<>(clientes, numero, tamanho, total);
+    }
+
+    /**
+     * @param pagina  página pedida
+     * @param tamanho clientes por página
+     * @param total   clientes que existem
+     * @return a página pedida, limitada entre a primeira e a última que existem
+     */
+    static int numeroValido(int pagina, int tamanho, int total) {
+        int ultima = Math.max(1, (total + tamanho - 1) / tamanho) - 1;
+        return Math.min(Math.max(pagina, 0), ultima);
     }
 
     private static boolean corresponde(Cliente cliente, String pesquisa) {

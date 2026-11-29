@@ -83,18 +83,20 @@ public class UnidadesProdutosViewController {
             mostrar("Escreva um número inteiro entre 1 e " + Artigo.MAX_UNIDADES_POR_CAIXA + ".", COR_ERRO);
             return;
         }
-        try {
-            boolean estavaEmCaixas = artigo.estaEmCaixas();
-            Artigo guardado = controller.definirConversaoCaixa(artigo.getId(), conversao.get());
-            mostrar("'" + guardado.getNome() + "': " + guardado.descreverConversao()
-                    + (estavaEmCaixas ? ". O stock passou para " + guardado.descreverQuantidade(
-                    guardado.getQuantidadeAtual()) + "." : "."), COR_SUCESSO);
-            carregar(guardado.getId());
-        } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
-            mostrar(e.getMessage(), COR_ERRO);
-        } catch (RuntimeException e) {
-            mostrar("Não foi possível guardar a conversão: " + e.getMessage(), COR_ERRO);
-        }
+        boolean estavaEmCaixas = artigo.estaEmCaixas();
+        // A gravação corre em segundo plano (S7-05), com a janela desativada até terminar.
+        SegundoPlano.gravar(labelMensagem, "Guardar conversão de caixas",
+                () -> controller.definirConversaoCaixa(artigo.getId(), conversao.get()),
+                guardado -> {
+                    mostrar("'" + guardado.getNome() + "': " + guardado.descreverConversao()
+                            + (estavaEmCaixas ? ". O stock passou para " + guardado.descreverQuantidade(
+                            guardado.getQuantidadeAtual()) + "." : "."), COR_SUCESSO);
+                    carregar(guardado.getId());
+                },
+                erro -> mostrar(erro instanceof IllegalArgumentException || erro instanceof IllegalStateException
+                        || erro instanceof SecurityException
+                        ? erro.getMessage()
+                        : "Não foi possível guardar a conversão: " + erro.getMessage(), COR_ERRO));
     }
 
     /** Chamado pelo botão "Fechar". */

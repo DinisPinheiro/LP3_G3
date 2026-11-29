@@ -90,7 +90,7 @@ public class GestaoFornecedoresViewController {
         String username = campoUsername.getText();
         String password = campoPassword.getText();
         mostrar("A criar o fornecedor...", "");
-        SegundoPlano.executar("Criar fornecedor",
+        SegundoPlano.gravar(labelMensagem, "Criar fornecedor",
                 () -> controller.criarFornecedor(codigo, nome, morada, codigoPostal, cidade, username, password),
                 criado -> {
                     limparCampos();
