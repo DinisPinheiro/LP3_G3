@@ -1,0 +1,109 @@
+---
+title: Diagrama de Classes (2/2) - Utilizadores, stock e fornecedores
+---
+classDiagram
+direction LR
+class Utilizador {
+  -int id
+  -String username
+  -String passwordHash
+  -String nome
+  -Perfil perfil
+  -boolean ativo
+  +verificarPassword(String) boolean
+  +podeApagarReservas() boolean
+}
+class Artigo {
+  -int id
+  -String nome
+  -String unidade
+  -int quantidadeAtual
+  -int quantidadeReservada
+  -boolean consumivel
+  -BigDecimal precoUnitario
+  +getQuantidadeDisponivel() int
+  +aplicar(MovimentoStock)
+  +darBaixa(int)
+  +devolver(int)
+}
+class MovimentoStock {
+  -TipoMovimento tipo
+  -int quantidade
+  -LocalDateTime dataHora
+  -String justificacao
+}
+class Fornecedor {
+  -int id
+  -String nome
+  -String identificador
+  -String contacto
+  -String morada
+  -String codigoPostal
+  -String cidade
+  -int idUtilizador
+}
+class ImportacaoFornecedor {
+  -int id
+  -String nomeFicheiro
+  -FormatoFicheiro formato
+  -String numeroEncomenda
+  -EstadoImportacao estado
+  -LocalDateTime dataImportacao
+  +aprovar(Utilizador, LocalDateTime)
+  +rejeitar(Utilizador, LocalDateTime)
+}
+class FicheiroXsd {
+  -int id
+  -String nomeFicheiro
+  -LocalDateTime dataImportacao
+}
+class EncomendaFornecedor {
+  <<record>>
+  numero
+  data
+  +totais() TotaisEncomenda
+}
+class LinhaEncomenda {
+  <<record>>
+  numero
+  codigoProduto
+  quantidade
+  precoUnitario
+}
+class Perfil {
+  <<enumeration>>
+  RECECIONISTA
+  GESTOR
+  EMPRESA_RESTAURACAO
+  FORNECEDOR
+}
+class TipoMovimento {
+  <<enumeration>>
+  ENTRADA
+  UTILIZACAO
+  SAIDA
+}
+class EstadoImportacao {
+  <<enumeration>>
+  PENDENTE
+  APROVADO
+  REJEITADO
+}
+class FormatoFicheiro {
+  <<enumeration>>
+  XML
+  JSON
+}
+Utilizador --> Perfil
+MovimentoStock "*" --> "1" Utilizador
+MovimentoStock "*" --> "1" Artigo
+MovimentoStock --> TipoMovimento
+Artigo "*" --> "0..1" Fornecedor
+Fornecedor "0..1" --> "0..1" Utilizador : conta de login
+ImportacaoFornecedor "*" --> "1" Fornecedor
+ImportacaoFornecedor --> EstadoImportacao
+ImportacaoFornecedor --> FormatoFicheiro
+ImportacaoFornecedor "*" --> "0..1" Utilizador : decisor
+FicheiroXsd "*" --> "1" Fornecedor
+EncomendaFornecedor "1" *-- "*" LinhaEncomenda
+ImportacaoFornecedor ..> EncomendaFornecedor : conteúdo lido (XML/JSON)

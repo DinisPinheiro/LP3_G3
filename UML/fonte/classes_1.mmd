@@ -1,0 +1,139 @@
+---
+title: Diagrama de Classes (1/2) - Reservas, quartos e acessos
+---
+classDiagram
+direction LR
+class Reserva {
+  -int id
+  -LocalDate dataEntrada
+  -LocalDate dataSaida
+  -EstadoReserva estado
+  -BigDecimal precoBaseNoite
+  -BigDecimal valorVistaNoite
+  -LocalDateTime dataCheckIn
+  -LocalDateTime dataCheckOut
+  +fazerCheckIn(CartaoMagnetico, LocalDateTime, List~Artigo~)
+  +fazerCheckOut(LocalDateTime, List~Artigo~, Utilizador) List~MovimentoStock~
+  +cancelar()
+  +alterarDatas(LocalDate, LocalDate, Disponibilidade)
+  +alterarProduto(Artigo, int)
+  +podeSerApagada() boolean
+  +calcularTotal() BigDecimal
+}
+class Cliente {
+  -int id
+  -String nome
+  -String documento
+  -String contacto
+}
+class Quarto {
+  -int id
+  -int numero
+  -int piso
+  -String local
+  -TipoQuarto tipo
+  -BigDecimal precoBase
+  -Vista vista
+  -boolean ativo
+  +precoNoite() BigDecimal
+  +aplicarConfiguracao(ConfiguracaoTipoQuarto) boolean
+  +personalizarPreco(BigDecimal)
+  +personalizarEquipamentos(List, List)
+}
+class ConfiguracaoTipoQuarto {
+  -TipoQuarto tipo
+  -BigDecimal precoBase
+}
+class Equipamento {
+  -int id
+  -String nome
+}
+class ProdutoQuarto {
+  -int quantidade
+}
+class ProdutoReserva {
+  -int quantidade
+}
+class Servico {
+  -int id
+  -TipoServico tipo
+  -String nome
+  -String categoria
+  -BigDecimal valor
+  -TipoCobranca cobranca
+  -boolean ativo
+}
+class ConsumoServico {
+  -int quantidade
+  -LocalDate data
+  -BigDecimal valorUnitario
+  +total(long noites) BigDecimal
+}
+class CartaoMagnetico {
+  -int id
+  -int numero
+  -boolean mestre
+  -boolean ativo
+  -Integer idUtilizador
+  +temAcessoAoPiso(int) boolean
+  +desativar()
+}
+class Passagem {
+  -int id
+  -String local
+  -LocalDateTime dataHora
+}
+class LocalHotel {
+  -int id
+  -String codigo
+  -String nome
+  -Integer piso
+}
+class PoliticaAcesso {
+  +paraMestre() Decisao
+  +paraFuncionario() Decisao
+  +paraCliente() Decisao
+}
+class EstadoReserva {
+  <<enumeration>>
+  PENDENTE
+  CHECK_IN
+  CHECK_OUT
+  CANCELADA
+}
+class TipoQuarto {
+  <<enumeration>>
+  INDIVIDUAL
+  DUPLO
+  FAMILIA
+}
+class Vista {
+  <<enumeration>>
+  NENHUMA
+  MAR
+  MONTANHA
+}
+class Artigo
+class Utilizador
+Reserva "*" --> "1" Cliente
+Reserva "*" --> "1" Quarto
+Reserva "*" --> "0..1" CartaoMagnetico
+Reserva --> EstadoReserva
+Reserva "1" *-- "*" ConsumoServico
+Reserva "1" *-- "*" ProdutoReserva
+ConsumoServico "*" --> "1" Servico
+ProdutoReserva "*" --> "1" Artigo
+Quarto --> TipoQuarto
+Quarto --> Vista
+Quarto "*" o-- "*" Equipamento
+Quarto "1" *-- "*" ProdutoQuarto
+ProdutoQuarto "*" --> "1" Artigo
+ConfiguracaoTipoQuarto "1" --> "*" Equipamento
+ConfiguracaoTipoQuarto "1" --> "*" ProdutoQuarto
+ConfiguracaoTipoQuarto ..> TipoQuarto
+CartaoMagnetico "*" --> "0..1" Utilizador : dono (funcionário)
+Passagem "*" --> "1" CartaoMagnetico
+Passagem "*" --> "0..1" Quarto
+Passagem "*" --> "1" LocalHotel
+PoliticaAcesso ..> CartaoMagnetico
+PoliticaAcesso ..> LocalHotel
