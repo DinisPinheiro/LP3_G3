@@ -9,7 +9,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -156,17 +159,23 @@ public class CartaoDAOSQL implements CartaoDAO {
         }
     }
 
-    /**
-     * Lê um cartão com uma ligação que já está aberta (não a fecha). Usado pelo {@link ReservaDAOSQL}
-     * para ler o cartão de cada reserva na mesma ligação, em vez de abrir uma ligação por cartão (S6-01).
-     *
-     * @param conn ligação aberta
-     * @param id   identificador do cartão
-     * @return o cartão, ou vazio se não existir
-     * @throws SQLException se a consulta falhar
-     */
-    static Optional<CartaoMagnetico> lerPorId(Connection conn, int id) throws SQLException {
-        return procurarUm(conn, "WHERE IdCartao = ?", ps -> ps.setInt(1, id));
+    /** Lê vários cartões de uma vez, com a ligação {@code conn} (S7-05). */
+    static Map<Integer, CartaoMagnetico> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
+        Map<Integer, CartaoMagnetico> lidos = new HashMap<>();
+        SqlUtil.emLotes(ids, (lote, marcas) -> comColunas(colunas -> {
+            String sql = "SELECT " + colunas + " FROM dbo.CartaoMagnetico WHERE IdCartao IN (" + marcas + ")";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                SqlUtil.preencherIds(ps, 1, lote);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        CartaoMagnetico cartao = mapear(rs);
+                        lidos.put(cartao.getId(), cartao);
+                    }
+                }
+            }
+            return null;
+        }));
+        return lidos;
     }
 
     private Optional<CartaoMagnetico> procurarUm(String condicao, SqlUtil.Preparador p) {

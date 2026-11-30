@@ -16,8 +16,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -172,19 +175,16 @@ public class QuartoDAOSQL implements QuartoDAO {
         return encontrados.isEmpty() ? Optional.empty() : Optional.of(encontrados.get(0));
     }
 
-    /**
-     * Lê um quarto (com o valor da vista e os equipamentos) com uma ligação que já está aberta (não a fecha).
-     * Usado pelo {@link ReservaDAOSQL} para ler o quarto de cada reserva na mesma ligação, em vez de abrir
-     * uma ligação por quarto (S6-01).
-     *
-     * @param conn ligação aberta
-     * @param id   identificador do quarto
-     * @return o quarto, ou vazio se não existir
-     * @throws SQLException se a consulta falhar
-     */
-    static Optional<Quarto> lerPorId(Connection conn, int id) throws SQLException {
-        List<Quarto> encontrados = listar(conn, SELECT + " WHERE q.IdQuarto = ?", ps -> ps.setInt(1, id));
-        return encontrados.isEmpty() ? Optional.empty() : Optional.of(encontrados.get(0));
+    /** Lê vários quartos de uma vez (com equipamentos e produtos), com a ligação {@code conn} (S7-05). */
+    static Map<Integer, Quarto> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
+        Map<Integer, Quarto> lidos = new HashMap<>();
+        SqlUtil.emLotes(ids, (lote, marcas) -> {
+            for (Quarto quarto : listar(conn, SELECT + " WHERE q.IdQuarto IN (" + marcas + ")",
+                    ps -> SqlUtil.preencherIds(ps, 1, lote))) {
+                lidos.put(quarto.getId(), quarto);
+            }
+        });
+        return lidos;
     }
 
     private List<Quarto> listar(String sql, SqlUtil.Preparador p) {
@@ -205,10 +205,14 @@ public class QuartoDAOSQL implements QuartoDAO {
                 }
             }
         }
+        // S7-05: os equipamentos e os produtos de todos os quartos são lidos de uma vez (2 consultas),
+        // em vez de 2 consultas por quarto.
+        Map<Integer, Quarto> porId = new HashMap<>();
         for (Quarto quarto : lista) {
-            carregarEquipamentos(conn, quarto);
-            carregarProdutos(conn, quarto);
+            porId.put(quarto.getId(), quarto);
         }
+        carregarEquipamentos(conn, porId);
+        carregarProdutos(conn, porId);
         return lista;
     }
 
@@ -225,36 +229,43 @@ public class QuartoDAOSQL implements QuartoDAO {
         return quarto;
     }
 
-    private static void carregarEquipamentos(Connection conn, Quarto quarto) throws SQLException {
-        String sql = "SELECT e.IdEquipamento, e.Nome FROM dbo.Quarto_Equipamento qe "
-                + "JOIN dbo.Equipamento e ON e.IdEquipamento = qe.IdEquipamento "
-                + "WHERE qe.IdQuarto = ? ORDER BY e.Nome";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, quarto.getId());
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    quarto.adicionarEquipamento(new Equipamento(rs.getInt("IdEquipamento"), rs.getString("Nome")));
+    /** Lê os equipamentos de todos os quartos de {@code quartos} (por id) de uma vez. */
+    private static void carregarEquipamentos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
+        SqlUtil.emLotes(quartos.keySet(), (lote, marcas) -> {
+            String sql = "SELECT qe.IdQuarto, e.IdEquipamento, e.Nome FROM dbo.Quarto_Equipamento qe "
+                    + "JOIN dbo.Equipamento e ON e.IdEquipamento = qe.IdEquipamento "
+                    + "WHERE qe.IdQuarto IN (" + marcas + ") ORDER BY qe.IdQuarto, e.Nome";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                SqlUtil.preencherIds(ps, 1, lote);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        quartos.get(rs.getInt("IdQuarto")).adicionarEquipamento(
+                                new Equipamento(rs.getInt("IdEquipamento"), rs.getString("Nome")));
+                    }
                 }
             }
-        }
+        });
     }
 
-    /** Lê os produtos do stock que o quarto tem, com a quantidade (S6-05). */
-    private static void carregarProdutos(Connection conn, Quarto quarto) throws SQLException {
-        String sql = "SELECT qp.Quantidade, a.IdArtigo, a.Nome, a.Unidade, a.QuantidadeAtual, a.Consumivel "
-                + "FROM dbo.QuartoProduto qp JOIN dbo.Artigo a ON a.IdArtigo = qp.IdArtigo "
-                + "WHERE qp.IdQuarto = ? ORDER BY a.Nome";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, quarto.getId());
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Artigo artigo = new Artigo(rs.getInt("IdArtigo"), rs.getString("Nome"),
-                            rs.getString("Unidade"), rs.getInt("QuantidadeAtual"));
-                    artigo.setConsumivel(rs.getBoolean("Consumivel"));
-                    quarto.definirProduto(new ProdutoQuarto(artigo, rs.getInt("Quantidade")));
+    /** Lê os produtos do stock de todos os quartos de {@code quartos}, com a quantidade (S6-05), de uma vez. */
+    private static void carregarProdutos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
+        SqlUtil.emLotes(quartos.keySet(), (lote, marcas) -> {
+            String sql = "SELECT qp.IdQuarto, qp.Quantidade, a.IdArtigo, a.Nome, a.Unidade, a.QuantidadeAtual, "
+                    + "a.Consumivel FROM dbo.QuartoProduto qp JOIN dbo.Artigo a ON a.IdArtigo = qp.IdArtigo "
+                    + "WHERE qp.IdQuarto IN (" + marcas + ") ORDER BY qp.IdQuarto, a.Nome";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                SqlUtil.preencherIds(ps, 1, lote);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Artigo artigo = new Artigo(rs.getInt("IdArtigo"), rs.getString("Nome"),
+                                rs.getString("Unidade"), rs.getInt("QuantidadeAtual"));
+                        artigo.setConsumivel(rs.getBoolean("Consumivel"));
+                        quartos.get(rs.getInt("IdQuarto")).definirProduto(
+                                new ProdutoQuarto(artigo, rs.getInt("Quantidade")));
+                    }
                 }
             }
-        }
+        });
     }
 
     private static void gravarProdutos(Connection conn, int idQuarto, List<ProdutoQuarto> produtos)

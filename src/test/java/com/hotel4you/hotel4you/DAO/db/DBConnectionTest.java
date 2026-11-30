@@ -285,9 +285,25 @@ class DBConnectionTest {
 
         assertEquals(1, medicao.novas());
         assertEquals(1, medicao.reutilizadas());
+        assertEquals(0, medicao.consultas());
         assertTrue(medicao.msLigacao() >= 0);
         // Sem medição começada, não há nada a contar.
-        assertEquals(new DBConnection.Medicao(0, 0, 0), DBConnection.terminarMedicao());
+        assertEquals(new DBConnection.Medicao(0, 0, 0, 0), DBConnection.terminarMedicao());
+    }
+
+    @Test
+    void medicaoContaAsConsultasFeitas() throws SQLException {
+        int antes = DBConnection.consultasFeitas();
+        DBConnection.iniciarMedicao();
+        try (Connection conn = DBConnection.getConnection();
+             Statement st = conn.createStatement();
+             Statement ps = conn.prepareStatement("SELECT 1")) {
+            st.executeQuery("SELECT 1");
+        }
+        DBConnection.Medicao medicao = DBConnection.terminarMedicao();
+
+        assertEquals(2, medicao.consultas());
+        assertEquals(2, DBConnection.consultasFeitas() - antes);
     }
 
     /** Troca a configuração do DBConnection só para este teste (o @AfterEach repõe a anterior). */

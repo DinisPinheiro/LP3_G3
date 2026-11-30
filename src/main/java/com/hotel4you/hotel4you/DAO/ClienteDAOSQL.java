@@ -9,7 +9,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -196,17 +199,22 @@ public class ClienteDAOSQL implements ClienteDAO {
         return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("[", "\\[");
     }
 
-    /**
-     * Lê um cliente com uma ligação que já está aberta (não a fecha). Usado pelo {@link ReservaDAOSQL}
-     * para ler o cliente de cada reserva na mesma ligação, em vez de abrir uma ligação por cliente (S6-01).
-     *
-     * @param conn ligação aberta
-     * @param id   identificador do cliente
-     * @return o cliente, ou vazio se não existir
-     * @throws SQLException se a consulta falhar
-     */
-    static Optional<Cliente> lerPorId(Connection conn, int id) throws SQLException {
-        return procurarUm(conn, "SELECT " + COLUNAS + " FROM dbo.Cliente WHERE IdCliente = ?", ps -> ps.setInt(1, id));
+    /** Lê vários clientes de uma vez, com a ligação {@code conn} (S7-05). */
+    static Map<Integer, Cliente> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
+        Map<Integer, Cliente> lidos = new HashMap<>();
+        SqlUtil.emLotes(ids, (lote, marcas) -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT " + COLUNAS + " FROM dbo.Cliente WHERE IdCliente IN (" + marcas + ")")) {
+                SqlUtil.preencherIds(ps, 1, lote);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Cliente cliente = mapear(rs);
+                        lidos.put(cliente.getId(), cliente);
+                    }
+                }
+            }
+        });
+        return lidos;
     }
 
     private Optional<Cliente> procurarUm(String sql, SqlUtil.Preparador p) {
