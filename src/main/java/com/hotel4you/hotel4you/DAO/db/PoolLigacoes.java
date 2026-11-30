@@ -254,6 +254,7 @@ final class PoolLigacoes {
                     statement.setQueryTimeout(queryTimeoutSegundos);
                 }
                 statements.add(statement);
+                DBConnection.registarConsulta();
             }
             return resultado;
         }

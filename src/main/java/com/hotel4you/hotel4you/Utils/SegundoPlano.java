@@ -137,7 +137,8 @@ public final class SegundoPlano {
                     String linha = "Tempo de resposta - " + descricao + ": " + ms + " ms (obter ligação: "
                             + medicao.msLigacao() + " ms, " + medicao.novas() + " nova(s), "
                             + medicao.reutilizadas() + " reutilizada(s); consulta: "
-                            + Math.max(0, ms - medicao.msLigacao()) + " ms) [" + resultado + "]";
+                            + Math.max(0, ms - medicao.msLigacao()) + " ms, " + medicao.consultas()
+                            + " consulta(s) à base de dados) [" + resultado + "]";
                     LOG.info(linha);
                     RegistoTempos.registar(DBConnection.rede(), descricao, resultado, ms, medicao.msLigacao(),
                             medicao.novas(), medicao.reutilizadas());

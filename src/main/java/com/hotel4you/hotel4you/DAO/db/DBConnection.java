@@ -62,7 +62,10 @@ public final class DBConnection {
     /** Ligações pedidas pelos DAO desde o arranque (usado nas medições e nos testes da S6-01). */
     private static final AtomicInteger TOTAL_LIGACOES = new AtomicInteger();
 
-    /** Tempo gasto a obter ligações na operação em curso nesta thread (medições da S7-05). */
+    /** Consultas (statements) feitas desde o arranque, em todas as ligações. */
+    private static final AtomicInteger TOTAL_CONSULTAS = new AtomicInteger();
+
+    /** Tempo gasto a obter ligações e consultas feitas na operação em curso nesta thread (medições da S7-05). */
     private static final ThreadLocal<long[]> MEDICAO = new ThreadLocal<>();
 
     /**
@@ -72,8 +75,9 @@ public final class DBConnection {
      * @param msLigacao     milissegundos gastos a obter ligações (abrir ou testar)
      * @param novas         ligações abertas ao servidor
      * @param reutilizadas  ligações que vieram do pool
+     * @param consultas     consultas (statements) feitas; cada uma é pelo menos uma ida e volta à rede
      */
-    public record Medicao(long msLigacao, int novas, int reutilizadas) {
+    public record Medicao(long msLigacao, int novas, int reutilizadas, int consultas) {
     }
 
     static {
@@ -156,9 +160,28 @@ public final class DBConnection {
         }
     }
 
+    /**
+     * Número de consultas (statements) feitas desde o arranque. Serve para medir quantas idas à base de
+     * dados uma operação faz (por exemplo, listar reservas não deve depender do número de reservas).
+     *
+     * @return total de statements criados nas ligações do pool
+     */
+    public static int consultasFeitas() {
+        return TOTAL_CONSULTAS.get();
+    }
+
+    /** Chamado pelo pool sempre que uma ligação cria um statement. */
+    static void registarConsulta() {
+        TOTAL_CONSULTAS.incrementAndGet();
+        long[] dados = MEDICAO.get();
+        if (dados != null) {
+            dados[3]++;
+        }
+    }
+
     /** Começa a medir, nesta thread, o tempo gasto a obter ligações (usado pelo {@code SegundoPlano}). */
     public static void iniciarMedicao() {
-        MEDICAO.set(new long[3]);
+        MEDICAO.set(new long[4]);
     }
 
     /**
@@ -170,9 +193,9 @@ public final class DBConnection {
         long[] dados = MEDICAO.get();
         MEDICAO.remove();
         if (dados == null) {
-            return new Medicao(0, 0, 0);
+            return new Medicao(0, 0, 0, 0);
         }
-        return new Medicao(dados[0] / 1_000_000, (int) dados[1], (int) dados[2]);
+        return new Medicao(dados[0] / 1_000_000, (int) dados[1], (int) dados[2], (int) dados[3]);
     }
 
     /**

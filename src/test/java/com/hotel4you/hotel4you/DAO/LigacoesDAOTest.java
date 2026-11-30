@@ -99,6 +99,41 @@ class LigacoesDAOTest {
     }
 
     @Test
+    void listaDeReservasFazAsMesmasConsultasSejamQuantasForemAsReservas() {
+        int antes = DBConnection.consultasFeitas();
+        List<Reserva> quatro = reservaDAO.listarPorEstados(HISTORICO, 1, 10);
+        int consultasPara4 = DBConnection.consultasFeitas() - antes;
+
+        antes = DBConnection.consultasFeitas();
+        List<Reserva> oito = reservaDAO.listarPorEstados(ATIVAS, 1, 10);
+        int consultasPara8 = DBConnection.consultasFeitas() - antes;
+
+        // S7-05: antes eram 1 + 2 por reserva + 1 por cliente, quarto e cartão (e 2 por quarto): 8 reservas
+        // davam mais de 30 consultas. Agora cada tipo é lido de uma vez (problema N+1 resolvido).
+        assertEquals(4, quatro.size());
+        assertEquals(8, oito.size());
+        // A única diferença é a consulta dos cartões: o histórico não tem nenhum para ler.
+        assertEquals(consultasPara4 + 1, consultasPara8);
+        assertTrue(consultasPara8 <= 8, "consultas: " + consultasPara8);
+    }
+
+    @Test
+    void lerEmLoteLigaCadaServicoProdutoEEquipamentoAReservaEAoQuartoCertos() {
+        List<Reserva> todas = reservaDAO.listarPorEstados(ATIVAS, 1, 10);
+        for (Reserva reserva : todas) {
+            int servicos = reserva.getId() == 1 ? 1 : 0;
+            assertEquals(servicos, reserva.getConsumos().size(), "reserva " + reserva.getId());
+            assertEquals(servicos, reserva.getProdutos().size(), "reserva " + reserva.getId());
+            int equipamentos = switch (reserva.getQuarto().getNumero()) {
+                case 201 -> 2;
+                case 301 -> 1;
+                default -> 0;
+            };
+            assertEquals(equipamentos, reserva.getQuarto().getEquipamentos().size(), "quarto " + reserva.getQuarto());
+        }
+    }
+
+    @Test
     void reservaLidaTrazQuartoComEquipamentosServicosEProdutos() {
         Reserva primeira = reservaDAO.procurarPorId(1).orElseThrow();
 
