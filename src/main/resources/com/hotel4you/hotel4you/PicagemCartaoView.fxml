@@ -7,11 +7,13 @@
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- Janela de picagem de cartão: abre a partir do ecrã de login, por isso não precisa de sessão. -->
+<!-- Janela de picagem de cartão: abre a partir do ecrã de login, por isso não precisa de sessão.
+     Ao indicar o número do cartão (Enter ou sair do campo), a janela só deixa escolher os locais
+     permitidos ao perfil e só pede o NIF aos clientes. -->
 <VBox xmlns="http://javafx.com/javafx"
       xmlns:fx="http://javafx.com/fxml"
       fx:controller="com.hotel4you.hotel4you.View.PicagemCartaoViewController"
-      alignment="CENTER" spacing="10" maxWidth="360">
+      alignment="CENTER" spacing="10" maxWidth="380">
 
     <padding>
         <Insets top="24" right="24" bottom="24" left="24"/>
@@ -21,9 +23,9 @@
            style="-fx-font-size: 22px; -fx-font-weight: bold;"/>
 
     <Label text="Número do cartão:"/>
-    <TextField fx:id="campoCartao" promptText="Ex.: 1001"/>
+    <TextField fx:id="campoCartao" promptText="Ex.: 1001" onAction="#verificarCartao"/>
 
-    <Label text="NIF (clientes):"/>
+    <Label text="NIF (só clientes):"/>
     <TextField fx:id="campoNif" promptText="NIF do titular do cartão"/>
 
     <Label text="Local:"/>
@@ -34,7 +36,7 @@
 
     <Button fx:id="botaoPicar" text="Picar cartão" defaultButton="true" onAction="#picar"/>
 
-    <Label fx:id="labelMensagem" wrapText="true"/>
+    <Label fx:id="labelMensagem" wrapText="true" maxWidth="330"/>
 
     <Button text="Voltar ao login" onAction="#voltar"/>
 

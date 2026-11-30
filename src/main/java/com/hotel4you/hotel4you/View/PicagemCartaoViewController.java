@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.PassagemController;
+import com.hotel4you.hotel4you.Controller.PassagemController.InfoCartao;
 import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Passagem;
 import com.hotel4you.hotel4you.Utils.Navegador;
@@ -13,13 +14,17 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * ViewController da janela de picagem ({@code PicagemCartaoView.fxml}), aberta a partir do login
  * (S6-06). Só lê os campos e mostra mensagens; as regras de acesso estão no {@link PassagemController}.
  * <p>
- * Qualquer pessoa pode picar sem ter feito login: o cliente indica o cartão e o NIF e escolhe o quarto
- * ou o local; os funcionários e o cartão mestre indicam só o cartão e o local.
+ * Qualquer pessoa pode picar sem ter feito login. Quando se indica o número do cartão (Enter ou ao
+ * sair do campo), a janela pergunta ao controller de que tipo é o cartão e <b>atualiza-se</b>: só oferece
+ * os locais que o perfil do dono pode picar (tabela de acessos por perfil) e só pede o NIF aos clientes.
+ * Os funcionários e os gestores indicam só o cartão e o local.
  */
 public class PicagemCartaoViewController {
 
@@ -28,6 +33,9 @@ public class PicagemCartaoViewController {
     private static final String ESTILO_SUCESSO = "-fx-text-fill: #1e8449;";
 
     private final PassagemController controller;
+
+    /** Todos os locais do hotel, para repor a lista quando o cartão muda. */
+    private final List<LocalHotel> todosOsLocais = new ArrayList<>();
 
     @FXML
     private TextField campoCartao;
@@ -65,12 +73,55 @@ public class PicagemCartaoViewController {
             }
         });
 
+        // Se o número do cartão mudar, o que a janela sabia do cartão anterior deixa de valer.
+        campoCartao.textProperty().addListener((observavel, anterior, novo) -> reporLocais());
+
+        // Ao sair do campo do cartão, a janela verifica o cartão (o Enter faz o mesmo).
+        campoCartao.focusedProperty().addListener((observavel, tinha, tem) -> {
+            if (!tem) {
+                verificarCartao();
+            }
+        });
+
         SegundoPlano.executar(
                 "Locais do hotel",
                 controller::listarLocais,
                 locais -> {
-                    campoLocal.getItems().setAll(locais);
-                    campoLocal.getSelectionModel().selectFirst();
+                    todosOsLocais.clear();
+                    todosOsLocais.addAll(locais);
+                    reporLocais();
+                },
+                erro -> mostrarErro(erro.getMessage())
+        );
+    }
+
+    /**
+     * Pergunta ao controller de que tipo é o cartão e atualiza a janela: locais permitidos e campo do
+     * NIF. Chamado ao carregar Enter no número do cartão ou ao sair do campo.
+     */
+    @FXML
+    private void verificarCartao() {
+        String texto = campoCartao.getText() == null ? "" : campoCartao.getText().trim();
+        if (texto.isEmpty()) {
+            return;
+        }
+
+        int numero;
+        try {
+            numero = Integer.parseInt(texto);
+        } catch (NumberFormatException e) {
+            mostrarErro("O número do cartão tem de ser um número.");
+            return;
+        }
+
+        SegundoPlano.executar(
+                "Verificar cartão",
+                () -> controller.informacaoDoCartao(numero),
+                info -> {
+                    // Se o utilizador já escreveu outro número entretanto, esta resposta já não vale.
+                    if (texto.equals(campoCartao.getText().trim())) {
+                        aplicarInformacao(info);
+                    }
                 },
                 erro -> mostrarErro(erro.getMessage())
         );
@@ -125,6 +176,39 @@ public class PicagemCartaoViewController {
     @FXML
     private void voltar() {
         Navegador.mudarPara("LoginView.fxml", "Hotel4You - Login");
+    }
+
+    /** Filtra os locais pelo perfil do cartão e liga ou desliga o campo do NIF. */
+    private void aplicarInformacao(InfoCartao info) {
+        List<LocalHotel> permitidos = new ArrayList<>();
+        for (LocalHotel local : todosOsLocais) {
+            if (info.codigosLocais().contains(local.getCodigo())) {
+                permitidos.add(local);
+            }
+        }
+
+        campoLocal.getItems().setAll(permitidos);
+        campoLocal.getSelectionModel().selectFirst();
+
+        campoNif.setDisable(!info.exigeNif());
+        if (!info.exigeNif()) {
+            campoNif.clear();
+        }
+
+        if (!info.ativo()) {
+            mostrarErro("O cartão está desativado.");
+        } else {
+            labelMensagem.setText("");
+        }
+    }
+
+    /** Volta a mostrar todos os locais e o campo do NIF, como antes de se conhecer o cartão. */
+    private void reporLocais() {
+        campoNif.setDisable(false);
+        if (!todosOsLocais.isEmpty()) {
+            campoLocal.getItems().setAll(todosOsLocais);
+            campoLocal.getSelectionModel().selectFirst();
+        }
     }
 
     private void mostrarSucesso(Passagem passagem, LocalHotel local) {

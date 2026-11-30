@@ -245,7 +245,7 @@ public class GestaoFuncionariosViewController {
 
     /**
      * Texto do cartão à frente dos dados do funcionário, como na lista de reservas
-     * (ex.: "  |  Cartão 1 (mestre)"); "Sem cartão" se o perfil não tem cartão.
+     * (ex.: "  |  Cartão 1"); "Sem cartão" se o funcionário não tem cartão.
      */
     private static String descreverCartao(CartaoMagnetico cartao) {
 
@@ -254,10 +254,6 @@ public class GestaoFuncionariosViewController {
         }
 
         String texto = "  |  Cartão " + cartao.getNumero();
-
-        if (cartao.isMestre()) {
-            texto = texto + " (mestre)";
-        }
 
         if (!cartao.isAtivo()) {
             texto = texto + " (desativado)";

@@ -3,16 +3,17 @@
 
    O que faz:
      1. Cria a tabela dbo.LocalHotel (locais onde se pica o cartão) e os 8 locais do hotel.
+     1b. Cria a tabela dbo.AcessoPerfil (que locais cada profissão pode picar) com os valores iniciais.
      2. Liga dbo.Passagem a dbo.LocalHotel (o local passa a ser uma chave estrangeira em vez de
         uma lista fixa de 4 valores) e cria o índice para consultar passagens por local.
      3. Acrescenta a dbo.CartaoMagnetico a coluna IdUtilizador (dono do cartão de funcionário)
         e o perfil FUNCIONARIO a dbo.Utilizador.
-     4. Os cartões mestre são os dos gestores: o 1.º gestor fica com o cartão 1, o 2.º com o 2, etc.
-        (números de 1 a 99). Os outros funcionários (rececionista, restauração, funcionário) recebem
-        um cartão próprio, com números a partir de 201. Cartões mestre sem dono são desativados.
+     4. Os cartões dos gestores são só o 1 e o 2: o 1.º gestor fica com o cartão 1 e o 2.º com o 2.
+        Não há outros números para gestores. Os outros funcionários (rececionista, restauração,
+        funcionário) recebem um cartão próprio, com números a partir de 201.
 
    Precisa de EsquemaDB_2_1.sql, EsquemaDB_2_2_checkin.sql e EsquemaDB_S6_passagens.sql.
-   Pode ser executado mais do que uma vez (também por cima da versão anterior deste script): só
+   Pode ser executado mais do que uma vez (também por cima das versões anteriores deste script): só
    cria ou corrige o que ainda não está certo. Depois de criar funcionários diretamente na base de
    dados, volte a executá-lo para lhes emitir o cartão.
    ===================================================================== */
@@ -80,6 +81,49 @@ GO
 
 
 /* ---------------------------------------------------------------------
+   1b. Acessos por perfil: que locais cada profissão pode picar com o cartão de funcionário.
+       A aplicação lê esta tabela (PassagemDAO). Para mudar as permissões basta alterar as linhas,
+       sem mexer no código. O gestor tem sempre todos os locais.
+       Só se preenche quando a tabela é criada, para não desfazer alterações feitas à mão.
+   --------------------------------------------------------------------- */
+IF OBJECT_ID(N'dbo.AcessoPerfil', N'U') IS NULL AND OBJECT_ID(N'dbo.LocalHotel', N'U') IS NOT NULL
+BEGIN
+CREATE TABLE dbo.AcessoPerfil (
+                                  Perfil      VARCHAR(30)  NOT NULL,
+                                  CodigoLocal NVARCHAR(30) NOT NULL,
+
+                                  CONSTRAINT PK_AcessoPerfil PRIMARY KEY (Perfil, CodigoLocal),
+                                  CONSTRAINT FK_AcessoPerfil_LocalHotel FOREIGN KEY (CodigoLocal) REFERENCES dbo.LocalHotel (Codigo)
+);
+END;
+GO
+
+IF OBJECT_ID(N'dbo.AcessoPerfil', N'U') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM dbo.AcessoPerfil)
+BEGIN
+INSERT INTO dbo.AcessoPerfil (Perfil, CodigoLocal)
+VALUES
+    ('GESTOR',              N'QUARTO'),
+    ('GESTOR',              N'RESTAURANTE'),
+    ('GESTOR',              N'PISCINA'),
+    ('GESTOR',              N'COZINHA'),
+    ('GESTOR',              N'RECECAO'),
+    ('GESTOR',              N'BAR'),
+    ('GESTOR',              N'CONFERENCIAS'),
+    ('GESTOR',              N'ARMAZEM'),
+    ('RECECIONISTA',        N'RECECAO'),
+    ('EMPRESA_RESTAURACAO', N'BAR'),
+    ('EMPRESA_RESTAURACAO', N'COZINHA'),
+    ('EMPRESA_RESTAURACAO', N'RESTAURANTE'),
+    ('FUNCIONARIO',         N'QUARTO'),
+    ('FUNCIONARIO',         N'RESTAURANTE'),
+    ('FUNCIONARIO',         N'COZINHA'),
+    ('FORNECEDOR',          N'ARMAZEM');
+END;
+GO
+
+
+/* ---------------------------------------------------------------------
    2. dbo.Passagem passa a referenciar dbo.LocalHotel
    --------------------------------------------------------------------- */
 IF EXISTS (SELECT 1 FROM sys.check_constraints
@@ -119,7 +163,7 @@ IF COL_LENGTH(N'dbo.CartaoMagnetico', N'IdUtilizador') IS NOT NULL
 CREATE UNIQUE INDEX UX_Cartao_Utilizador ON dbo.CartaoMagnetico (IdUtilizador) WHERE IdUtilizador IS NOT NULL;
 GO
 
-/* O cartão mestre passa a ter dono (o gestor): remove a regra da versão anterior do script. */
+/* O cartão do gestor tem dono: remove a regra da primeira versão do script. */
 IF EXISTS (SELECT 1 FROM sys.check_constraints
            WHERE name = N'CK_Cartao_Mestre_SemDono' AND parent_object_id = OBJECT_ID(N'dbo.CartaoMagnetico'))
 ALTER TABLE dbo.CartaoMagnetico DROP CONSTRAINT CK_Cartao_Mestre_SemDono;
@@ -138,12 +182,13 @@ GO
 
 
 /* ---------------------------------------------------------------------
-   4. Cartões dos gestores (mestre, números 1 a 99)
-      Cada gestor ativo sem cartão mestre fica com o menor número livre de 1 a 99:
-        - se esse número é de um cartão mestre sem dono (os cartões 1 e 2 do arranque), é esse;
-        - se o gestor já tinha um cartão (da versão anterior deste script), passa a ser mestre
-          e as passagens dele são passadas para o cartão novo;
+   4. Cartões dos gestores: só o 1 e o 2
+      Cada gestor ativo que ainda não tem o cartão 1 ou 2 fica com o que estiver livre:
+        - se esse cartão já existe sem dono (os cartões 1 e 2 do arranque), passa a ser dele;
+        - se o gestor já tinha outro cartão (ex.: o 3 ou o 201 de versões anteriores), esse cartão
+          passa a ter o número livre e as passagens ficam com ele;
         - senão cria-se o cartão.
+      Um gestor a mais (com o 1 e o 2 já atribuídos) fica sem cartão.
    --------------------------------------------------------------------- */
 DECLARE @idUtilizador INT, @numero INT, @idCartaoAtual INT, @idCartaoLivre INT;
 
@@ -155,22 +200,21 @@ FETCH NEXT FROM gestores INTO @idUtilizador;
 
 WHILE @@FETCH_STATUS = 0
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico WHERE IdUtilizador = @idUtilizador AND Mestre = 1)
+    IF NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico WHERE IdUtilizador = @idUtilizador AND Numero IN (1, 2))
 BEGIN
         SET @numero = NULL;
 
-        /* Menor número de 1 a 99 que não é de um funcionário nem de um cartão de cliente. */
+        /* Menor número entre 1 e 2 que não é de outro funcionário nem de um cartão de cliente. */
 SELECT TOP (1) @numero = n.N
-FROM (SELECT TOP (99) ROW_NUMBER() OVER (ORDER BY o.object_id) AS N
-      FROM sys.all_objects o
-      ORDER BY N) AS n
+FROM (VALUES (1), (2)) AS n (N)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico c
                   WHERE c.Numero = n.N AND (c.IdUtilizador IS NOT NULL OR c.Mestre = 0))
 ORDER BY n.N;
 
 IF @numero IS NULL
 BEGIN
-            RAISERROR(N'Não há números livres de 1 a 99 para o cartão mestre do gestor %d.', 16, 1, @idUtilizador);
+            PRINT N'Aviso: o gestor ' + CAST(@idUtilizador AS NVARCHAR(20))
+                + N' fica sem cartão (os cartões 1 e 2 já estão atribuídos).';
 END
 ELSE
 BEGIN
@@ -179,7 +223,7 @@ BEGIN
 
             IF @idCartaoLivre IS NOT NULL
 BEGIN
-                /* Já existe um cartão mestre sem dono com esse número: passa a ser deste gestor. */
+                /* Já existe um cartão sem dono com esse número: passa a ser deste gestor. */
                 IF @idCartaoAtual IS NOT NULL
 BEGIN
 UPDATE dbo.Passagem SET IdCartao = @idCartaoLivre WHERE IdCartao = @idCartaoAtual;
@@ -192,7 +236,7 @@ WHERE IdCartao = @idCartaoLivre;
 END
 ELSE IF @idCartaoAtual IS NOT NULL
 BEGIN
-                /* O gestor já tinha um cartão (ex.: o 201): passa a mestre com o número livre. */
+                /* O gestor já tinha outro cartão: passa a ter o número livre (1 ou 2). */
 UPDATE dbo.CartaoMagnetico SET Numero = @numero, Mestre = 1, Ativo = 1 WHERE IdCartao = @idCartaoAtual;
 END
 ELSE
@@ -210,8 +254,29 @@ CLOSE gestores;
 DEALLOCATE gestores;
 GO
 
-/* Um cartão mestre sem dono abriria tudo a quem soubesse o número: desativa-se e, se nunca foi
-   usado, apaga-se. */
+/* Os gestores só têm o 1 e o 2: qualquer outro cartão de um gestor (ex.: 3, 4 ou 201) é apagado e,
+   se tiver passagens registadas, fica desativado e sem dono para não perder o histórico. */
+BEGIN TRY
+    DELETE c
+    FROM dbo.CartaoMagnetico c
+    JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
+    WHERE u.Perfil = 'GESTOR' AND c.Numero NOT IN (1, 2)
+      AND NOT EXISTS (SELECT 1 FROM dbo.Passagem p WHERE p.IdCartao = c.IdCartao);
+END TRY
+BEGIN CATCH
+PRINT N'Aviso: alguns cartões de gestores não puderam ser apagados.';
+END CATCH;
+GO
+
+UPDATE c
+SET c.Ativo = 0, c.Mestre = 0, c.IdUtilizador = NULL
+    FROM dbo.CartaoMagnetico c
+JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
+WHERE u.Perfil = 'GESTOR' AND c.Numero NOT IN (1, 2);
+GO
+
+/* Um cartão sem dono e sem ser de cliente abriria tudo a quem soubesse o número: desativa-se e, se
+   nunca foi usado, apaga-se. */
 UPDATE dbo.CartaoMagnetico SET Ativo = 0 WHERE Mestre = 1 AND IdUtilizador IS NULL;
 GO
 
@@ -222,7 +287,7 @@ BEGIN TRY
       AND NOT EXISTS (SELECT 1 FROM dbo.Passagem p WHERE p.IdCartao = c.IdCartao);
 END TRY
 BEGIN CATCH
-PRINT N'Aviso: alguns cartões mestre sem dono ficaram desativados (têm registos associados).';
+PRINT N'Aviso: alguns cartões sem dono ficaram desativados (têm registos associados).';
 END CATCH;
 GO
 
@@ -246,13 +311,12 @@ GO
    --------------------------------------------------------------------- */
 SELECT IdLocal, Codigo, Nome, Piso FROM dbo.LocalHotel ORDER BY IdLocal;
 
-SELECT c.Numero AS Cartao, CASE WHEN c.Mestre = 1 THEN 'mestre' ELSE 'funcionario' END AS Tipo,
-       u.Username, u.Perfil, c.Ativo
+SELECT Perfil, CodigoLocal AS LocalPermitido FROM dbo.AcessoPerfil ORDER BY Perfil, CodigoLocal;
+
+SELECT c.Numero AS Cartao, u.Username, u.Perfil, c.Ativo
 FROM dbo.CartaoMagnetico c
          JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
 ORDER BY c.Numero;
-
-SELECT Numero AS CartaoMestreSemDono, Ativo FROM dbo.CartaoMagnetico WHERE Mestre = 1 AND IdUtilizador IS NULL;
 GO
 
 PRINT N'Picagem de cartão completa: base de dados atualizada. Pode abrir a aplicação.';

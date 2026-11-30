@@ -14,8 +14,8 @@ public interface CartaoDAO extends DAO<CartaoMagnetico> {
     /** Primeiro número usado nos cartões entregues aos clientes (os mais baixos são do arranque/mestre). */
     int PRIMEIRO_NUMERO_CLIENTE = 1001;
 
-    /** Os cartões mestre (dos gestores) usam os números de 1 a 99. */
-    int ULTIMO_NUMERO_MESTRE = 99;
+    /** Os cartões dos gestores são só o 1 e o 2. */
+    int ULTIMO_NUMERO_MESTRE = 2;
 
     /** Os cartões dos funcionários (não gestores) usam os números de 201 a 999. */
     int PRIMEIRO_NUMERO_FUNCIONARIO = 201;
@@ -45,14 +45,14 @@ public interface CartaoDAO extends DAO<CartaoMagnetico> {
     int proximoNumero();
 
     /**
-     * Devolve o menor número livre entre 1 e {@link #ULTIMO_NUMERO_MESTRE}: o número do cartão mestre
-     * do próximo gestor (o primeiro gestor fica com o 1, o segundo com o 2, e assim por diante).
+     * Devolve o menor número livre entre 1 e {@link #ULTIMO_NUMERO_MESTRE}: o número do cartão do próximo
+     * gestor (o primeiro gestor fica com o 1 e o segundo com o 2). Não há outros números para gestores.
      *
-     * @return número que ainda não existe
-     * @throws DAOException se não for possível ler ou se os números 1 a 99 já estiverem todos ocupados
+     * @return o número livre, ou 0 se o 1 e o 2 já estiverem atribuídos
+     * @throws DAOException se não for possível ler
      */
     default int proximoNumeroMestre() {
-        return primeiroLivre(1, ULTIMO_NUMERO_MESTRE, "mestre");
+        return primeiroLivre(1, ULTIMO_NUMERO_MESTRE);
     }
 
     /**
@@ -63,11 +63,16 @@ public interface CartaoDAO extends DAO<CartaoMagnetico> {
      * @throws DAOException se não for possível ler ou se todos os números dessa gama já estiverem ocupados
      */
     default int proximoNumeroFuncionario() {
-        return primeiroLivre(PRIMEIRO_NUMERO_FUNCIONARIO, ULTIMO_NUMERO_FUNCIONARIO, "de funcionário");
+        int numero = primeiroLivre(PRIMEIRO_NUMERO_FUNCIONARIO, ULTIMO_NUMERO_FUNCIONARIO);
+        if (numero == 0) {
+            throw new DAOException("Já não há números livres para cartões de funcionário ("
+                    + PRIMEIRO_NUMERO_FUNCIONARIO + " a " + ULTIMO_NUMERO_FUNCIONARIO + ").");
+        }
+        return numero;
     }
 
-    /** Menor número livre da gama {@code [de, ate]}; usado pelos dois métodos acima. */
-    private int primeiroLivre(int de, int ate, String tipo) {
+    /** Menor número livre da gama {@code [de, ate]}, ou 0 se estiver toda ocupada. */
+    private int primeiroLivre(int de, int ate) {
         Set<Integer> usados = new HashSet<>();
         for (CartaoMagnetico cartao : listarTodos()) {
             usados.add(cartao.getNumero());
@@ -77,6 +82,6 @@ public interface CartaoDAO extends DAO<CartaoMagnetico> {
                 return numero;
             }
         }
-        throw new DAOException("Já não há números livres para cartões " + tipo + " (" + de + " a " + ate + ").");
+        return 0;
     }
 }

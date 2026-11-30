@@ -4,6 +4,7 @@ import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -13,10 +14,12 @@ import java.util.Set;
  * Regras de acesso a cada local do hotel (S6-06), para os três tipos de cartão:
  * <ul>
  *   <li><b>Cartão mestre</b>: acede a todos os locais. É o cartão dos gestores (números 1 a 99);</li>
- *   <li><b>Cartão de funcionário</b>: os locais dependem do perfil (profissão) do dono, ver
- *       {@link #locaisDoPerfil(Perfil)}: o gestor acede a todos; o rececionista só à receção; o
- *       cozinheiro (empresa de restauração) ao bar, à cozinha e ao restaurante; o funcionário aos
- *       quartos, ao restaurante e à cozinha; o fornecedor ao armazém;</li>
+ *   <li><b>Cartão de funcionário</b>: os locais dependem do perfil (profissão) do dono e vêm da
+ *       tabela de acessos por perfil ({@code dbo.AcessoPerfil}, lida pelo
+ *       {@link com.hotel4you.hotel4you.DAO.PassagemDAO#listarAcessosPorPerfil()}). Os valores por omissão
+ *       (os que o script SQL grava) estão em {@link #acessosPorOmissao()}: o gestor acede a todos; o
+ *       rececionista só à receção; o cozinheiro (empresa de restauração) ao bar, à cozinha e ao
+ *       restaurante; o funcionário aos quartos, ao restaurante e à cozinha; o fornecedor ao armazém;</li>
  *   <li><b>Cartão de cliente</b>: só com uma reserva em check-in. Abre o quarto da reserva e, se o
  *       serviço estiver incluído na reserva, o restaurante e a piscina; nunca a cozinha nem os pisos
  *       0 e -1 ({@link CartaoMagnetico#temAcessoAoPiso(int)}).</li>
@@ -29,7 +32,7 @@ public final class PoliticaAcesso {
             LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.PISCINA, LocalHotel.COZINHA,
             LocalHotel.RECECAO, LocalHotel.BAR, LocalHotel.CONFERENCIAS, LocalHotel.ARMAZEM);
 
-    /** Locais (códigos de {@link LocalHotel}) a que cada perfil pode aceder. */
+    /** Locais (códigos de {@link LocalHotel}) a que cada perfil pode aceder, por omissão. */
     private static final Map<Perfil, Set<String>> LOCAIS_POR_PERFIL = new EnumMap<>(Perfil.class);
 
     static {
@@ -47,13 +50,26 @@ public final class PoliticaAcesso {
     }
 
     /**
-     * Locais a que um perfil (profissão) pode aceder com o seu cartão de funcionário.
+     * Locais a que um perfil (profissão) pode aceder por omissão, isto é, o que o script SQL grava na
+     * tabela de acessos por perfil.
      *
      * @param perfil perfil do funcionário
      * @return códigos dos locais permitidos (ver as constantes de {@link LocalHotel})
      */
     public static Set<String> locaisDoPerfil(Perfil perfil) {
         return LOCAIS_POR_PERFIL.getOrDefault(Objects.requireNonNull(perfil), Set.of());
+    }
+
+    /**
+     * A tabela de acessos por perfil por omissão (a mesma que o script SQL grava em
+     * {@code dbo.AcessoPerfil}). Devolve uma cópia que se pode alterar.
+     *
+     * @return os códigos dos locais permitidos a cada perfil
+     */
+    public static Map<Perfil, Set<String>> acessosPorOmissao() {
+        Map<Perfil, Set<String>> copia = new EnumMap<>(Perfil.class);
+        LOCAIS_POR_PERFIL.forEach((perfil, locais) -> copia.put(perfil, new HashSet<>(locais)));
+        return copia;
     }
 
     /**
@@ -99,7 +115,7 @@ public final class PoliticaAcesso {
     }
 
     /**
-     * Cartão de funcionário: os locais permitidos dependem da profissão (perfil) do dono do cartão.
+     * Cartão de funcionário, com os acessos por omissão do perfil ({@link #locaisDoPerfil(Perfil)}).
      *
      * @param cartao      cartão picado
      * @param funcionario dono do cartão
@@ -108,9 +124,28 @@ public final class PoliticaAcesso {
      * @return a decisão
      */
     public static Decisao paraFuncionario(CartaoMagnetico cartao, Utilizador funcionario, LocalHotel local, Quarto quarto) {
+        Objects.requireNonNull(funcionario, "O funcionário é obrigatório.");
+        return paraFuncionario(cartao, funcionario, local, quarto, locaisDoPerfil(funcionario.getPerfil()));
+    }
+
+    /**
+     * Cartão de funcionário: os locais permitidos dependem da profissão (perfil) do dono do cartão e
+     * vêm da tabela de acessos por perfil. O gestor acede sempre a todos os locais, para nunca ficar
+     * sem acesso por engano na tabela.
+     *
+     * @param cartao          cartão picado
+     * @param funcionario     dono do cartão
+     * @param local           local pedido
+     * @param quarto          quarto escolhido (obrigatório se o local for o {@link LocalHotel#QUARTO}, senão pode ser nulo)
+     * @param locaisDoPerfil  códigos dos locais que a tabela de acessos dá ao perfil do funcionário
+     * @return a decisão
+     */
+    public static Decisao paraFuncionario(CartaoMagnetico cartao, Utilizador funcionario, LocalHotel local,
+                                          Quarto quarto, Set<String> locaisDoPerfil) {
         Objects.requireNonNull(cartao, "O cartão é obrigatório.");
         Objects.requireNonNull(funcionario, "O funcionário é obrigatório.");
         Objects.requireNonNull(local, "O local é obrigatório.");
+        Objects.requireNonNull(locaisDoPerfil, "Os acessos do perfil são obrigatórios.");
         if (!cartao.isAtivo()) {
             return Decisao.recusar("O cartão está desativado.");
         }
@@ -121,7 +156,7 @@ public final class PoliticaAcesso {
             return Decisao.recusar("Indique o número do quarto.");
         }
         Perfil perfil = funcionario.getPerfil();
-        return locaisDoPerfil(perfil).contains(local.getCodigo())
+        return perfil == Perfil.GESTOR || locaisDoPerfil.contains(local.getCodigo())
                 ? Decisao.permitir()
                 : Decisao.recusar("O perfil " + perfil.getNome() + " não tem acesso a este local ("
                                   + local.getNome() + ").");

@@ -16,21 +16,40 @@ import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Picagem de cartões e consulta das passagens (S6-06).
  * <p>
  * A picagem ({@link #picar}) <b>não exige sessão</b>: é feita na janela que abre antes do login, por
- * clientes e funcionários. Quem é o dono do cartão decide as regras: funcionário (pela profissão; o
- * gestor tem o cartão mestre, que abre tudo) ou cliente (reserva em check-in e NIF). As regras em si estão em
+ * clientes e funcionários. Quem é o dono do cartão decide as regras: funcionário (pela profissão, segundo a
+ * tabela de acessos por perfil; o gestor tem o cartão mestre, que abre tudo) ou cliente (reserva em
+ * check-in e NIF). As regras em si estão em
  * {@link PoliticaAcesso}; aqui só se reúnem os dados. Só se grava a passagem se o acesso for permitido.
  * <p>
  * A consulta das passagens por cartão, quarto e local é só do gestor.
  */
 public class PassagemController {
+
+    /**
+     * O que a janela de picagem precisa de saber sobre um cartão: de quem é, se pede NIF e em que
+     * locais pode ser picado. Não inclui o nome do dono (qualquer pessoa pode escrever um número de
+     * cartão na janela), só o perfil.
+     *
+     * @param mestre        {@code true} se é um cartão mestre (o de um gestor ou um mestre sem dono)
+     * @param ativo         {@code true} se o cartão ainda pode ser usado
+     * @param perfil        perfil do funcionário dono do cartão, ou {@code null} se não for de funcionário
+     * @param exigeNif      {@code true} se é um cartão de cliente (precisa do NIF do titular)
+     * @param codigosLocais códigos dos locais em que o cartão pode ser picado (para o cliente são todos:
+     *                      a reserva decide depois)
+     */
+    public record InfoCartao(boolean mestre, boolean ativo, Perfil perfil, boolean exigeNif,
+                             Set<String> codigosLocais) {
+    }
 
     private final PassagemDAO passagemDAO;
     private final CartaoDAO cartaoDAO;
@@ -71,6 +90,41 @@ public class PassagemController {
     }
 
     /**
+     * Diz de que tipo é um cartão e em que locais se pode picar, para a janela de picagem mostrar só
+     * esses locais e só pedir o NIF aos clientes. Não exige sessão iniciada. Os locais dos funcionários
+     * vêm da tabela de acessos por perfil; o gestor e o cartão mestre abrem todos.
+     *
+     * @param numeroCartao número do cartão
+     * @return a informação do cartão
+     * @throws IllegalArgumentException se o cartão não existir ou o dono não for válido
+     */
+    public InfoCartao informacaoDoCartao(int numeroCartao) {
+        CartaoMagnetico cartao = cartaoDAO.procurarPorNumero(numeroCartao)
+                .orElseThrow(() -> new IllegalArgumentException("Cartão não encontrado."));
+
+        Set<String> todos = new HashSet<>();
+        for (LocalHotel local : passagemDAO.listarLocais()) {
+            todos.add(local.getCodigo());
+        }
+
+        if (cartao.isDeFuncionario()) {
+            Utilizador funcionario = utilizadorDAO.procurarPorId(cartao.getIdUtilizador())
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "O cartão não está associado a um funcionário válido."));
+            Set<String> permitidos = new HashSet<>(locaisPermitidos(funcionario.getPerfil()));
+            if (funcionario.getPerfil() == Perfil.GESTOR) {
+                permitidos = todos;
+            }
+            permitidos.retainAll(todos);
+            return new InfoCartao(cartao.isMestre(), cartao.isAtivo(), funcionario.getPerfil(), false, permitidos);
+        }
+        if (cartao.isMestre()) {
+            return new InfoCartao(true, cartao.isAtivo(), null, false, todos);
+        }
+        return new InfoCartao(false, cartao.isAtivo(), null, true, todos);
+    }
+
+    /**
      * Pica um cartão num local. Não exige sessão iniciada.
      *
      * @param numeroCartao número do cartão
@@ -93,7 +147,8 @@ public class PassagemController {
             Utilizador funcionario = utilizadorDAO.procurarPorId(cartao.getIdUtilizador())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "O cartão não está associado a um funcionário válido."));
-            decisao = PoliticaAcesso.paraFuncionario(cartao, funcionario, local, quarto);
+            decisao = PoliticaAcesso.paraFuncionario(cartao, funcionario, local, quarto,
+                    locaisPermitidos(funcionario.getPerfil()));
         } else if (cartao.isMestre()) {
             decisao = PoliticaAcesso.paraMestre(cartao, local);
         } else {
@@ -152,6 +207,11 @@ public class PassagemController {
     public List<Passagem> consultarLocal(String codigoLocal) {
         exigirGestor();
         return passagemDAO.listarPorLocal(procurarLocal(codigoLocal).getCodigo());
+    }
+
+    /** Locais que a tabela de acessos por perfil dá a este perfil (vazio se o perfil não tem linhas). */
+    private Set<String> locaisPermitidos(Perfil perfil) {
+        return passagemDAO.listarAcessosPorPerfil().getOrDefault(perfil, Set.of());
     }
 
     private LocalHotel procurarLocal(String codigo) {

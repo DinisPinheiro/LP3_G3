@@ -38,6 +38,31 @@ class GestaoFuncionariosCartaoTest {
     }
 
     @Test
+    void osGestoresSoTemOsCartoesUmEDois() {
+        assertEquals(1, controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR));
+        assertEquals(2, controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR));
+
+        // Um terceiro gestor fica criado mas sem cartão: não há outros números para gestores.
+        assertEquals(0, controller.criarFuncionario("Zé", "ze", "abc123456", Perfil.GESTOR));
+
+        assertEquals(2, cartoes.listarTodos().size());
+        assertNull(cartaoDe(controller.listarFuncionariosComCartao(), "ze"));
+        assertEquals(1, cartaoDe(controller.listarFuncionariosComCartao(), "rui").getNumero());
+        assertEquals(2, cartaoDe(controller.listarFuncionariosComCartao(), "eva").getNumero());
+    }
+
+    @Test
+    void osNumerosDosGestoresNaoSaoOsDosOutrosFuncionarios() {
+        controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
+        controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR);
+        int rececionista = controller.criarFuncionario("Ana", "ana", "abc123456", Perfil.RECECIONISTA);
+
+        assertEquals(201, rececionista);
+        // O 1 e o 2 já são dos gestores: não há mais números para gestores.
+        assertEquals(0, cartoes.proximoNumeroMestre());
+    }
+
+    @Test
     void gestorRecebeOCartaoMestreComOMenorNumeroLivre() {
         int primeiro = controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
         int segundo = controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR);

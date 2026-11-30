@@ -1,7 +1,8 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Controller.PassagemController.InfoCartao;
 import com.hotel4you.hotel4you.DAO.CartaoDAOMemoria;
-import com.hotel4you.hotel4you.DAO.PassagemDAOMemoria;
+import com.hotel4you.hotel4you.DAO.PassagemDAOMemoriaComAcessos;
 import com.hotel4you.hotel4you.DAO.QuartoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ReservaDAOMemoria;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAOMemoria;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -47,7 +49,7 @@ class PassagemControllerTest {
     private static final String NIF = "123456789";
 
     private Sessao sessao;
-    private PassagemDAOMemoria passagens;
+    private PassagemDAOMemoriaComAcessos passagens;
     private ReservaDAOMemoria reservas;
     private UtilizadorDAOMemoria utilizadores;
     private PassagemController controller;
@@ -56,7 +58,7 @@ class PassagemControllerTest {
     @BeforeEach
     void preparar() {
         sessao = new Sessao();
-        passagens = new PassagemDAOMemoria();
+        passagens = new PassagemDAOMemoriaComAcessos();
         reservas = new ReservaDAOMemoria();
         CartaoDAOMemoria cartoes = new CartaoDAOMemoria();
         QuartoDAOMemoria quartos = new QuartoDAOMemoria();
@@ -229,6 +231,92 @@ class PassagemControllerTest {
 
         assertThrows(AcessoRecusadoException.class, () -> controller.picar(CARTAO_MESTRE, null, "RECECAO", null));
         assertTrue(passagens.guardadas().isEmpty());
+    }
+
+    // ---------------------------------------------------------------- tabela de acessos por perfil
+
+    @Test
+    void mudarATabelaDeAcessosMudaOQueOPerfilPodePicar() {
+        assertThrows(AcessoRecusadoException.class, () -> controller.picar(CARTAO_RECECIONISTA, null, "BAR", null));
+
+        passagens.definirAcessos(Perfil.RECECIONISTA, Set.of(LocalHotel.RECECAO, LocalHotel.BAR));
+
+        assertEquals("BAR", controller.picar(CARTAO_RECECIONISTA, null, "BAR", null).getLocal());
+        assertEquals("RECECAO", controller.picar(CARTAO_RECECIONISTA, null, "RECECAO", null).getLocal());
+    }
+
+    @Test
+    void perfilSemLinhasNaTabelaNaoPicaEmLadoNenhum() {
+        passagens.definirAcessos(Perfil.FUNCIONARIO, Set.of());
+
+        assertThrows(AcessoRecusadoException.class, () -> controller.picar(CARTAO_FUNCIONARIO, null, "COZINHA", null));
+        assertTrue(passagens.guardadas().isEmpty());
+    }
+
+    @Test
+    void gestorPicaSempreMesmoSeATabelaNaoTiverLinhasDele() {
+        passagens.definirAcessos(Perfil.GESTOR, Set.of());
+
+        assertEquals("ARMAZEM", controller.picar(CARTAO_MESTRE, null, "ARMAZEM", null).getLocal());
+    }
+
+    // ---------------------------------------------------------------- informação do cartão (janela de picagem)
+
+    @Test
+    void informacaoDoCartaoDoGestorEMestreComTodosOsLocais() {
+        InfoCartao info = controller.informacaoDoCartao(CARTAO_MESTRE);
+
+        assertTrue(info.mestre());
+        assertTrue(info.ativo());
+        assertEquals(Perfil.GESTOR, info.perfil());
+        assertEquals(false, info.exigeNif());
+        assertEquals(8, info.codigosLocais().size());
+    }
+
+    @Test
+    void informacaoDoCartaoDeFuncionarioTrazOsLocaisDaTabela() {
+        InfoCartao rececionista = controller.informacaoDoCartao(CARTAO_RECECIONISTA);
+        InfoCartao cozinheiro = controller.informacaoDoCartao(CARTAO_RESTAURACAO);
+        InfoCartao funcionario = controller.informacaoDoCartao(CARTAO_FUNCIONARIO);
+
+        assertEquals(false, rececionista.mestre());
+        assertEquals(false, rececionista.exigeNif());
+        assertEquals(Perfil.RECECIONISTA, rececionista.perfil());
+        assertEquals(Set.of(LocalHotel.RECECAO), rececionista.codigosLocais());
+        assertEquals(Set.of(LocalHotel.BAR, LocalHotel.COZINHA, LocalHotel.RESTAURANTE), cozinheiro.codigosLocais());
+        assertEquals(Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA), funcionario.codigosLocais());
+    }
+
+    @Test
+    void informacaoDoCartaoSegueATabelaDeAcessos() {
+        passagens.definirAcessos(Perfil.RECECIONISTA, Set.of(LocalHotel.RECECAO, LocalHotel.BAR));
+
+        assertEquals(Set.of(LocalHotel.RECECAO, LocalHotel.BAR),
+                controller.informacaoDoCartao(CARTAO_RECECIONISTA).codigosLocais());
+    }
+
+    @Test
+    void informacaoDoCartaoDeClientePedeONif() {
+        InfoCartao info = controller.informacaoDoCartao(CARTAO_CLIENTE);
+
+        assertTrue(info.exigeNif());
+        assertNull(info.perfil());
+        assertEquals(false, info.mestre());
+    }
+
+    @Test
+    void informacaoDoCartaoMestreSemDonoNaoPedeNifNemTemPerfil() {
+        InfoCartao info = controller.informacaoDoCartao(CARTAO_MESTRE_SEM_DONO);
+
+        assertTrue(info.mestre());
+        assertNull(info.perfil());
+        assertEquals(false, info.exigeNif());
+        assertEquals(8, info.codigosLocais().size());
+    }
+
+    @Test
+    void informacaoDeUmCartaoInexistenteEErro() {
+        assertThrows(IllegalArgumentException.class, () -> controller.informacaoDoCartao(555));
     }
 
     // ---------------------------------------------------------------- cartão mestre

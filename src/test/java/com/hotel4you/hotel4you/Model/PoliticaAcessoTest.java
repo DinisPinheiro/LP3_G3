@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -136,6 +137,71 @@ class PoliticaAcessoTest {
                 PoliticaAcesso.locaisDoPerfil(Perfil.EMPRESA_RESTAURACAO));
         assertEquals(Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA),
                 PoliticaAcesso.locaisDoPerfil(Perfil.FUNCIONARIO));
+    }
+
+    // ---------------------------------------------------------------- tabela de acessos por perfil
+
+    @Test
+    void acessosPorOmissaoSaoOsQueOScriptSqlGrava() {
+        Map<Perfil, Set<String>> acessos = PoliticaAcesso.acessosPorOmissao();
+
+        assertEquals(5, acessos.size());
+        assertEquals(TODOS, acessos.get(Perfil.GESTOR));
+        assertEquals(Set.of(LocalHotel.RECECAO), acessos.get(Perfil.RECECIONISTA));
+        assertEquals(Set.of(LocalHotel.BAR, LocalHotel.COZINHA, LocalHotel.RESTAURANTE),
+                acessos.get(Perfil.EMPRESA_RESTAURACAO));
+        assertEquals(Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE, LocalHotel.COZINHA),
+                acessos.get(Perfil.FUNCIONARIO));
+        assertEquals(Set.of(LocalHotel.ARMAZEM), acessos.get(Perfil.FORNECEDOR));
+    }
+
+    @Test
+    void alterarACopiaDosAcessosNaoMudaOsValoresPorOmissao() {
+        PoliticaAcesso.acessosPorOmissao().get(Perfil.RECECIONISTA).add(LocalHotel.BAR);
+        PoliticaAcesso.acessosPorOmissao().remove(Perfil.GESTOR);
+
+        assertEquals(Set.of(LocalHotel.RECECAO), PoliticaAcesso.acessosPorOmissao().get(Perfil.RECECIONISTA));
+        assertTrue(PoliticaAcesso.acessosPorOmissao().containsKey(Perfil.GESTOR));
+    }
+
+    @Test
+    void osLocaisDaTabelaMandamNaDecisao() {
+        Utilizador rececionista = funcionario(Perfil.RECECIONISTA);
+        Set<String> tabela = Set.of(LocalHotel.RECECAO, LocalHotel.BAR);
+
+        assertTrue(PoliticaAcesso.paraFuncionario(cartaoFuncionario, rececionista, local(LocalHotel.BAR), null, tabela).permitido());
+        assertTrue(PoliticaAcesso.paraFuncionario(cartaoFuncionario, rececionista, local(LocalHotel.RECECAO), null, tabela).permitido());
+        assertFalse(PoliticaAcesso.paraFuncionario(cartaoFuncionario, rececionista, local(LocalHotel.PISCINA), null, tabela).permitido());
+    }
+
+    @Test
+    void perfilSemLinhasNaTabelaNaoAcedeANada() {
+        Utilizador funcionario = funcionario(Perfil.FUNCIONARIO);
+
+        for (LocalHotel local : PassagemDAOMemoria.locaisPadrao()) {
+            assertFalse(PoliticaAcesso.paraFuncionario(cartaoFuncionario, funcionario, local, quarto202, Set.of()).permitido(),
+                    local.getCodigo());
+        }
+    }
+
+    @Test
+    void gestorTemSempreTodosOsLocaisMesmoComATabelaVazia() {
+        Utilizador gestor = funcionario(Perfil.GESTOR);
+
+        for (LocalHotel local : PassagemDAOMemoria.locaisPadrao()) {
+            assertTrue(PoliticaAcesso.paraFuncionario(cartaoFuncionario, gestor, local, quarto202, Set.of()).permitido(),
+                    local.getCodigo());
+        }
+    }
+
+    @Test
+    void aTabelaNaoContornaOCartaoDesativadoNemOQuartoEmFalta() {
+        Utilizador funcionario = funcionario(Perfil.FUNCIONARIO);
+        Set<String> tabela = Set.of(LocalHotel.QUARTO, LocalHotel.RESTAURANTE);
+        CartaoMagnetico desativado = new CartaoMagnetico(5, 201, false, false, 1);
+
+        assertFalse(PoliticaAcesso.paraFuncionario(desativado, funcionario, local(LocalHotel.RESTAURANTE), null, tabela).permitido());
+        assertFalse(PoliticaAcesso.paraFuncionario(cartaoFuncionario, funcionario, local(LocalHotel.QUARTO), null, tabela).permitido());
     }
 
     @Test

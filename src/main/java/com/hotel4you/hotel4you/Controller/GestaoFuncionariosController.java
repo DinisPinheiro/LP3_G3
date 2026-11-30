@@ -72,7 +72,7 @@ public class GestaoFuncionariosController {
     /**
      * Cria um funcionário com o perfil escolhido pelo gestor. Se este controller tiver acesso aos
      * cartões, o gestor, o rececionista, a empresa de restauração e o funcionário recebem um cartão
-     * próprio: o gestor fica com o cartão mestre (números 1 a 99) e os outros com os números 201 a 999.
+     * próprio: o gestor fica com o cartão 1 ou 2 (só há estes dois) e os outros com os números 201 a 999.
      *
      * @param nome     nome completo
      * @param username nome de utilizador (único)
@@ -143,9 +143,17 @@ public class GestaoFuncionariosController {
             return 0;
         }
         try {
-            CartaoMagnetico cartao = funcionario.getPerfil() == Perfil.GESTOR
-                    ? new CartaoMagnetico(0, cartaoDAO.proximoNumeroMestre(), true, true, funcionario.getId())
-                    : CartaoMagnetico.paraFuncionario(cartaoDAO.proximoNumeroFuncionario(), funcionario.getId());
+            CartaoMagnetico cartao;
+            if (funcionario.getPerfil() == Perfil.GESTOR) {
+                // Os gestores só têm os cartões 1 e 2; um gestor a mais fica sem cartão.
+                int numero = cartaoDAO.proximoNumeroMestre();
+                if (numero == 0) {
+                    return 0;
+                }
+                cartao = new CartaoMagnetico(0, numero, true, true, funcionario.getId());
+            } else {
+                cartao = CartaoMagnetico.paraFuncionario(cartaoDAO.proximoNumeroFuncionario(), funcionario.getId());
+            }
             cartaoDAO.inserir(cartao);
             return cartao.getNumero();
         } catch (DAOException e) {
