@@ -25,7 +25,7 @@ CREATE TABLE dbo.Utilizador (
     CONSTRAINT PK_Utilizador          PRIMARY KEY (IdUtilizador),
     CONSTRAINT UQ_Utilizador_Username UNIQUE (Username),
     CONSTRAINT CK_Utilizador_Perfil   CHECK (Perfil IN
-        ('RECECIONISTA', 'GESTOR', 'EMPRESA_RESTAURACAO', 'FORNECEDOR')),
+        ('RECECIONISTA', 'GESTOR', 'EMPRESA_RESTAURACAO', 'FORNECEDOR', 'FUNCIONARIO')),
     CONSTRAINT CK_Utilizador_Username CHECK (CHAR_LENGTH(TRIM(Username)) > 0)
 );
 
@@ -342,6 +342,21 @@ INSERT INTO dbo.LocalHotel (Codigo, Nome, Piso) VALUES
     ('BAR',          'Bar',                  0),
     ('CONFERENCIAS', 'Sala de conferências', 0),
     ('ARMAZEM',      'Armazém',              -1);
+
+/* S7-06: que locais cada perfil pode picar (valores iniciais iguais aos de EsquemaDB_S6_picagem_completa.sql) */
+CREATE TABLE dbo.AcessoPerfil (
+    Perfil      VARCHAR(30)  NOT NULL,
+    CodigoLocal VARCHAR(30)  NOT NULL,
+    CONSTRAINT PK_AcessoPerfil PRIMARY KEY (Perfil, CodigoLocal),
+    CONSTRAINT FK_AcessoPerfil_LocalHotel FOREIGN KEY (CodigoLocal) REFERENCES dbo.LocalHotel (Codigo)
+);
+INSERT INTO dbo.AcessoPerfil (Perfil, CodigoLocal) VALUES
+    ('GESTOR', 'QUARTO'), ('GESTOR', 'RESTAURANTE'), ('GESTOR', 'PISCINA'), ('GESTOR', 'COZINHA'),
+    ('GESTOR', 'RECECAO'), ('GESTOR', 'BAR'), ('GESTOR', 'CONFERENCIAS'), ('GESTOR', 'ARMAZEM'),
+    ('RECECIONISTA', 'RECECAO'),
+    ('EMPRESA_RESTAURACAO', 'BAR'), ('EMPRESA_RESTAURACAO', 'COZINHA'), ('EMPRESA_RESTAURACAO', 'RESTAURANTE'),
+    ('FUNCIONARIO', 'QUARTO'), ('FUNCIONARIO', 'RESTAURANTE'), ('FUNCIONARIO', 'COZINHA'),
+    ('FORNECEDOR', 'ARMAZEM');
 
 CREATE TABLE dbo.Passagem (
     IdPassagem INT IDENTITY(1,1) NOT NULL,

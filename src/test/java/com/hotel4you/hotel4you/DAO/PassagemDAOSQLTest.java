@@ -3,13 +3,20 @@ package com.hotel4you.hotel4you.DAO;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Passagem;
+import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.Quarto;
+import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -115,5 +122,29 @@ class PassagemDAOSQLTest extends PersistenciaBase {
                 () -> passagemDAO.inserir(new Passagem(0, 999, 9999, null, LocalHotel.BAR, AGORA)));
         assertThrows(DAOException.class, () -> passagemDAO.inserir(passagem("SOTAO", null, AGORA)));
         assertTrue(passagemDAO.listarPorCartao(1001).isEmpty());
+    }
+
+    @Test
+    void acessosPorPerfilVemDaBaseDeDados() {
+        Map<Perfil, Set<String>> acessos = passagemDAO.listarAcessosPorPerfil();
+
+        assertEquals(5, acessos.size());
+        assertEquals(8, acessos.get(Perfil.GESTOR).size());
+        assertEquals(Set.of(LocalHotel.RECECAO), acessos.get(Perfil.RECECIONISTA));
+        assertEquals(Set.of("BAR", "COZINHA", "RESTAURANTE"), acessos.get(Perfil.EMPRESA_RESTAURACAO));
+        assertEquals(Set.of("QUARTO", "RESTAURANTE", "COZINHA"), acessos.get(Perfil.FUNCIONARIO));
+        assertEquals(Set.of("ARMAZEM"), acessos.get(Perfil.FORNECEDOR));
+    }
+
+    @Test
+    void alterarAsLinhasDeAcessoMudaOQueOPerfilPodePicar() throws SQLException {
+        try (Connection conn = DBConnection.getConnection(); Statement st = conn.createStatement()) {
+            st.executeUpdate("DELETE FROM dbo.AcessoPerfil WHERE Perfil = 'RECECIONISTA'");
+            st.executeUpdate("INSERT INTO dbo.AcessoPerfil (Perfil, CodigoLocal) VALUES ('RECECIONISTA', 'BAR')");
+        }
+
+        Map<Perfil, Set<String>> acessos = passagemDAO.listarAcessosPorPerfil();
+
+        assertEquals(Set.of("BAR"), acessos.get(Perfil.RECECIONISTA));
     }
 }
