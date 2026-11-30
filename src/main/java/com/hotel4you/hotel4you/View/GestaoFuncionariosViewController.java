@@ -107,11 +107,15 @@ public class GestaoFuncionariosViewController {
                     campoPerfil.getValue()
             );
 
-            labelMensagem.setText(
-                    cartao > 0
-                            ? "Funcionário criado com sucesso. Cartão n.º " + cartao + "."
-                            : "Funcionário criado com sucesso."
-            );
+            if (campoPerfil.getValue() == Perfil.GESTOR && cartao > 0) {
+                labelMensagem.setText("Gestor criado com sucesso. Cartões n.º 1 e 2.");
+            } else {
+                labelMensagem.setText(
+                        cartao > 0
+                                ? "Funcionário criado com sucesso. Cartão n.º " + cartao + "."
+                                : "Funcionário criado com sucesso."
+                );
+            }
 
             limparCampos();
             atualizarLista();
@@ -235,12 +239,20 @@ public class GestaoFuncionariosViewController {
                                             + utilizador.getPerfil().getNome()
                                             + " | "
                                             + estado
-                                            + descreverCartao(item.cartao())
+                                            + descreverCartoes(item)
                             );
                         }
                     }
                 }
         );
+    }
+
+    /** Apresenta os dois cartões partilhados dos gestores. */
+    private static String descreverCartoes(FuncionarioComCartao item) {
+        if (item.funcionario().getPerfil() == Perfil.GESTOR && item.segundoCartao() != null) {
+            return descreverCartao(item.cartao()) + descreverCartao(item.segundoCartao());
+        }
+        return descreverCartao(item.cartao());
     }
 
     /**

@@ -45,8 +45,8 @@ public interface CartaoDAO extends DAO<CartaoMagnetico> {
     int proximoNumero();
 
     /**
-     * Devolve o menor número livre entre 1 e {@link #ULTIMO_NUMERO_MESTRE}: o número do cartão do próximo
-     * gestor (o primeiro gestor fica com o 1 e o segundo com o 2). Não há outros números para gestores.
+     * Devolve o menor número livre entre 1 e {@link #ULTIMO_NUMERO_MESTRE}: o número do próximo
+     * cartão mestre a criar, caso falte algum dos dois cartões partilhados.
      *
      * @return o número livre, ou 0 se o 1 e o 2 já estiverem atribuídos
      * @throws DAOException se não for possível ler

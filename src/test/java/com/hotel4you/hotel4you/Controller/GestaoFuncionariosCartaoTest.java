@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Testes da emissão do cartão próprio ao criar um funcionário e da lista de funcionários com o
- * número do cartão (S6-06): o gestor fica com o cartão mestre (1, 2, ...) e os outros funcionários
+ * número do cartão (S6-06): os gestores partilham os cartões mestre (1 e 2) e os outros funcionários
  * com os números a partir de 201.
  */
 class GestaoFuncionariosCartaoTest {
@@ -40,15 +40,25 @@ class GestaoFuncionariosCartaoTest {
     @Test
     void osGestoresSoTemOsCartoesUmEDois() {
         assertEquals(1, controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR));
-        assertEquals(2, controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR));
-
-        // Um terceiro gestor fica criado mas sem cartão: não há outros números para gestores.
-        assertEquals(0, controller.criarFuncionario("Zé", "ze", "abc123456", Perfil.GESTOR));
+        assertEquals(1, controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR));
+        assertEquals(1, controller.criarFuncionario("Zé", "ze", "abc123456", Perfil.GESTOR));
 
         assertEquals(2, cartoes.listarTodos().size());
-        assertNull(cartaoDe(controller.listarFuncionariosComCartao(), "ze"));
-        assertEquals(1, cartaoDe(controller.listarFuncionariosComCartao(), "rui").getNumero());
-        assertEquals(2, cartaoDe(controller.listarFuncionariosComCartao(), "eva").getNumero());
+        for (FuncionarioComCartao item : controller.listarFuncionariosComCartao()) {
+            assertEquals(1, item.cartao().getNumero());
+            assertEquals(2, item.segundoCartao().getNumero());
+        }
+    }
+
+    @Test
+    void gestorExistenteTambemPartilhaOsDoisCartoes() {
+        utilizadores.inserir(Utilizador.novo("gestor", "abc123456", "Gestor", Perfil.GESTOR));
+        controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
+
+        for (FuncionarioComCartao item : controller.listarFuncionariosComCartao()) {
+            assertEquals(1, item.cartao().getNumero());
+            assertEquals(2, item.segundoCartao().getNumero());
+        }
     }
 
     @Test
@@ -63,17 +73,17 @@ class GestaoFuncionariosCartaoTest {
     }
 
     @Test
-    void gestorRecebeOCartaoMestreComOMenorNumeroLivre() {
+    void gestoresPartilhamOsCartoesMestre() {
         int primeiro = controller.criarFuncionario("Rui", "rui", "abc123456", Perfil.GESTOR);
         int segundo = controller.criarFuncionario("Eva", "eva", "abc123456", Perfil.GESTOR);
 
         assertEquals(1, primeiro);
-        assertEquals(2, segundo);
+        assertEquals(1, segundo);
 
         CartaoMagnetico cartao = cartoes.procurarPorNumero(primeiro).orElseThrow();
         assertTrue(cartao.isMestre());
-        assertTrue(cartao.isDeFuncionario());
-        assertEquals(utilizadores.procurarPorUsername("rui").orElseThrow().getId(), cartao.getIdUtilizador());
+        assertFalse(cartao.isDeFuncionario());
+        assertNull(cartao.getIdUtilizador());
     }
 
     @Test

@@ -23,17 +23,21 @@ import java.util.Set;
  */
 public class GestaoFuncionariosController {
 
-    /** Perfis dos funcionários do hotel, que recebem um cartão próprio ao serem criados (S6-06). */
+    /** Perfis dos funcionários do hotel, que recebem cartões ao serem criados (S6-06). */
     private static final Set<Perfil> PERFIS_COM_CARTAO = EnumSet.of(
             Perfil.GESTOR, Perfil.RECECIONISTA, Perfil.EMPRESA_RESTAURACAO, Perfil.FUNCIONARIO);
 
     /**
-     * Um utilizador com o seu cartão, para a lista de funcionários.
+     * Um utilizador com os seus cartões, para a lista de funcionários.
      *
      * @param funcionario o utilizador
      * @param cartao      o cartão do funcionário, ou {@code null} se não tiver (ex.: o fornecedor)
+     * @param segundoCartao segundo cartão partilhado do gestor
      */
-    public record FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao) {
+    public record FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao, CartaoMagnetico segundoCartao) {
+        public FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao) {
+            this(funcionario, cartao, null);
+        }
     }
 
     private final UtilizadorDAO utilizadorDAO;
@@ -56,7 +60,7 @@ public class GestaoFuncionariosController {
     /**
      * @param utilizadorDAO DAO onde os utilizadores são guardados
      * @param cartaoDAO     DAO dos cartões; se não for nulo, cada gestor, rececionista ou empresa de
-     *                      restauração criado recebe um cartão próprio
+     *                      restauração criado recebe cartão (os gestores partilham os cartões 1 e 2)
      * @param sessao        sessão com o utilizador autenticado (tem de ser gestor)
      */
     public GestaoFuncionariosController(
@@ -72,13 +76,13 @@ public class GestaoFuncionariosController {
     /**
      * Cria um funcionário com o perfil escolhido pelo gestor. Se este controller tiver acesso aos
      * cartões, o gestor, o rececionista, a empresa de restauração e o funcionário recebem um cartão
-     * próprio: o gestor fica com o cartão 1 ou 2 (só há estes dois) e os outros com os números 201 a 999.
+     * próprio para os outros funcionários (201 a 999); os gestores partilham os cartões 1 e 2.
      *
      * @param nome     nome completo
      * @param username nome de utilizador (único)
      * @param password palavra-chave em claro (só o hash é guardado)
      * @param perfil   perfil do novo utilizador
-     * @return o número do cartão emitido, ou 0 se o funcionário não recebeu cartão
+     * @return o número do cartão emitido (1 para os cartões partilhados do gestor), ou 0 se o funcionário não recebeu cartão
      * @throws IllegalArgumentException se faltar algum campo ou o username já existir
      * @throws SecurityException        se quem chama não for um gestor ativo
      * @throws AcessoDadosException     se não for possível aceder à base de dados (ou emitir o cartão)
@@ -145,12 +149,13 @@ public class GestaoFuncionariosController {
         try {
             CartaoMagnetico cartao;
             if (funcionario.getPerfil() == Perfil.GESTOR) {
-                // Os gestores só têm os cartões 1 e 2; um gestor a mais fica sem cartão.
-                int numero = cartaoDAO.proximoNumeroMestre();
-                if (numero == 0) {
-                    return 0;
+                // Todos os gestores partilham os mesmos dois cartões mestre.
+                for (int numero = 1; numero <= CartaoDAO.ULTIMO_NUMERO_MESTRE; numero++) {
+                    if (cartaoDAO.procurarPorNumero(numero).isEmpty()) {
+                        cartaoDAO.inserir(new CartaoMagnetico(0, numero, true, true));
+                    }
                 }
-                cartao = new CartaoMagnetico(0, numero, true, true, funcionario.getId());
+                return 1;
             } else {
                 cartao = CartaoMagnetico.paraFuncionario(cartaoDAO.proximoNumeroFuncionario(), funcionario.getId());
             }
@@ -182,9 +187,20 @@ public class GestaoFuncionariosController {
                 }
             }
 
+            CartaoMagnetico mestre1 = null;
+            CartaoMagnetico mestre2 = null;
+            if (cartaoDAO != null) {
+                mestre1 = cartaoDAO.procurarPorNumero(1).orElse(null);
+                mestre2 = cartaoDAO.procurarPorNumero(2).orElse(null);
+            }
+
             List<FuncionarioComCartao> lista = new ArrayList<>();
             for (Utilizador utilizador : utilizadorDAO.listarTodos()) {
-                lista.add(new FuncionarioComCartao(utilizador, cartoesPorUtilizador.get(utilizador.getId())));
+                if (utilizador.getPerfil() == Perfil.GESTOR) {
+                    lista.add(new FuncionarioComCartao(utilizador, mestre1, mestre2));
+                } else {
+                    lista.add(new FuncionarioComCartao(utilizador, cartoesPorUtilizador.get(utilizador.getId())));
+                }
             }
             return lista;
         } catch (DAOException e) {
