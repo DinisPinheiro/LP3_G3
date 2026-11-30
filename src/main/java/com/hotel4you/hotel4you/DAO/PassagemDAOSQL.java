@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.DAO;
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Passagem;
+import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -11,8 +12,13 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * {@link PassagemDAO} sobre as tabelas {@code dbo.LocalHotel} e {@code dbo.Passagem}
@@ -80,6 +86,29 @@ public class PassagemDAOSQL implements PassagemDAO {
             }
         } catch (SQLException e) {
             throw erro("Não foi possível consultar o local.", e);
+        }
+    }
+
+    /** Lê a tabela dbo.AcessoPerfil: que locais cada perfil pode picar. */
+    @Override
+    public Map<Perfil, Set<String>> listarAcessosPorPerfil() {
+        String sql = "SELECT Perfil, CodigoLocal FROM dbo.AcessoPerfil";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            Map<Perfil, Set<String>> acessos = new EnumMap<>(Perfil.class);
+            while (rs.next()) {
+                try {
+                    Perfil perfil = Perfil.valueOf(rs.getString("Perfil").trim().toUpperCase(Locale.ROOT));
+                    String local = rs.getString("CodigoLocal").trim().toUpperCase(Locale.ROOT);
+                    acessos.computeIfAbsent(perfil, p -> new HashSet<>()).add(local);
+                } catch (IllegalArgumentException perfilDesconhecido) {
+                    // Linha de um perfil que a aplicação não conhece: ignora-se.
+                }
+            }
+            return acessos;
+        } catch (SQLException e) {
+            throw erro("Não foi possível consultar os acessos por perfil.", e);
         }
     }
 

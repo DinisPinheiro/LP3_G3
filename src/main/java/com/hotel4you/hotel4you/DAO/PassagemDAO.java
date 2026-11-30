@@ -2,9 +2,13 @@ package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Passagem;
+import com.hotel4you.hotel4you.Model.PoliticaAcesso;
+import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Acesso aos locais do hotel (tabela {@code dbo.LocalHotel}) e às passagens de cartões
@@ -32,6 +36,21 @@ public interface PassagemDAO {
      * @throws DAOException se não for possível ler
      */
     Optional<LocalHotel> procurarLocal(String codigo);
+
+    /**
+     * A tabela de acessos por perfil ({@code dbo.AcessoPerfil}): os códigos dos locais que cada perfil
+     * (profissão) pode picar com o cartão de funcionário. Um perfil sem linhas na tabela não aparece no
+     * resultado (não tem acesso a nenhum local).
+     * <p>
+     * Por omissão devolve os acessos de {@link PoliticaAcesso#acessosPorOmissao()}; o
+     * {@link PassagemDAOSQL} lê-os da base de dados.
+     *
+     * @return os códigos dos locais permitidos a cada perfil
+     * @throws DAOException se não for possível ler
+     */
+    default Map<Perfil, Set<String>> listarAcessosPorPerfil() {
+        return PoliticaAcesso.acessosPorOmissao();
+    }
 
     /**
      * @param numeroCartao número do cartão

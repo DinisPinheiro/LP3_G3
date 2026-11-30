@@ -1,10 +1,12 @@
 package com.hotel4you.hotel4you.View;
 
+import com.hotel4you.hotel4you.Controller.AcessoDadosException;
 import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController;
+import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController.FuncionarioComCartao;
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Utils.Navegador;
-import com.hotel4you.hotel4you.Utils.SegundoPlano;
 
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -19,8 +21,6 @@ import java.util.List;
 
 /**
  * Controla o ecrã de gestão de funcionários.
- * <p>
- * S7-05: a lista, a criação e a desativação correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
 public class GestaoFuncionariosViewController {
 
@@ -39,7 +39,7 @@ public class GestaoFuncionariosViewController {
     private ComboBox<Perfil> campoPerfil;
 
     @FXML
-    private ListView<Utilizador> listaUtilizadores;
+    private ListView<FuncionarioComCartao> listaUtilizadores;
 
     @FXML
     private Label labelMensagem;
@@ -99,38 +99,37 @@ public class GestaoFuncionariosViewController {
     @FXML
     private void onCriar() {
 
-        // Os campos são lidos aqui, na thread do JavaFX; só a gravação corre em segundo plano.
-        String nome = campoNome.getText();
-        String username = campoUsername.getText();
-        String password = campoPassword.getText();
-        Perfil perfil = campoPerfil.getValue();
+        try {
+            int cartao = controller.criarFuncionario(
+                    campoNome.getText(),
+                    campoUsername.getText(),
+                    campoPassword.getText(),
+                    campoPerfil.getValue()
+            );
 
-        SegundoPlano.gravar(labelMensagem, "Criar funcionário",
-                () -> controller.criarFuncionario(nome, username, password, perfil),
-                cartao -> {
-                    labelMensagem.setText(
-                            cartao > 0
-                                    ? "Funcionário criado com sucesso. Cartão n.º " + cartao + "."
-                                    : "Funcionário criado com sucesso."
-                    );
+            labelMensagem.setText(
+                    cartao > 0
+                            ? "Funcionário criado com sucesso. Cartão n.º " + cartao + "."
+                            : "Funcionário criado com sucesso."
+            );
 
-                    limparCampos();
-                    atualizarLista();
-                },
-                erro -> {
-                    if (erro instanceof IllegalArgumentException || erro instanceof SecurityException) {
-                        labelMensagem.setText(erro.getMessage());
-                        return;
-                    }
+            limparCampos();
+            atualizarLista();
 
-                    labelMensagem.setText(
-                            "Não foi possível criar o funcionário: "
-                                    + erro.getMessage()
-                    );
+        } catch (IllegalArgumentException | SecurityException e) {
 
-                    // O funcionário pode ter sido criado e só ter falhado a emissão do cartão.
-                    atualizarLista();
-                });
+            labelMensagem.setText(e.getMessage());
+
+        } catch (RuntimeException e) {
+
+            labelMensagem.setText(
+                    "Não foi possível criar o funcionário: "
+                            + e.getMessage()
+            );
+
+            // O funcionário pode ter sido criado e só ter falhado a emissão do cartão.
+            atualizarLista();
+        }
     }
 
     /**
@@ -139,7 +138,7 @@ public class GestaoFuncionariosViewController {
     @FXML
     private void onDesativar() {
 
-        Utilizador selecionado = listaUtilizadores
+        FuncionarioComCartao selecionado = listaUtilizadores
                 .getSelectionModel()
                 .getSelectedItem();
 
@@ -150,23 +149,28 @@ public class GestaoFuncionariosViewController {
             return;
         }
 
-        SegundoPlano.gravar(labelMensagem, "Desativar funcionário",
-                () -> {
-                    controller.desativarFuncionario(selecionado.getId());
-                    return null;
-                },
-                semResultado -> {
-                    labelMensagem.setText(
-                            "Utilizador desativado. Já não pode iniciar sessão."
-                    );
+        try {
+            controller.desativarFuncionario(
+                    selecionado.funcionario().getId()
+            );
 
-                    atualizarLista();
-                },
-                erro -> labelMensagem.setText(
-                        erro instanceof IllegalArgumentException || erro instanceof SecurityException
-                                ? erro.getMessage()
-                                : "Não foi possível desativar o utilizador: " + erro.getMessage()
-                ));
+            labelMensagem.setText(
+                    "Utilizador desativado. Já não pode iniciar sessão."
+            );
+
+            atualizarLista();
+
+        } catch (IllegalArgumentException | SecurityException e) {
+
+            labelMensagem.setText(e.getMessage());
+
+        } catch (RuntimeException e) {
+
+            labelMensagem.setText(
+                    "Não foi possível desativar o utilizador: "
+                            + e.getMessage()
+            );
+        }
     }
 
     /**
@@ -186,36 +190,36 @@ public class GestaoFuncionariosViewController {
      */
     private void atualizarLista() {
 
-        SegundoPlano.executar("Lista de funcionários", controller::listarFuncionarios,
-                this::mostrarUtilizadores,
-                erro -> {
-                    labelMensagem.setText(
-                            "Não foi possível consultar os utilizadores: "
-                                    + erro.getMessage()
-                    );
-                    mostrarUtilizadores(List.of());
-                });
-    }
+        List<FuncionarioComCartao> utilizadores;
 
-    private void mostrarUtilizadores(List<Utilizador> utilizadores) {
+        try {
+            utilizadores = controller.listarFuncionariosComCartao();
+        } catch (AcessoDadosException e) {
+            labelMensagem.setText(
+                    "Não foi possível consultar os utilizadores: "
+                            + e.getMessage()
+            );
+            utilizadores = List.of();
+        }
 
         listaUtilizadores.setItems(
                 FXCollections.observableArrayList(utilizadores)
         );
 
         listaUtilizadores.setCellFactory(lista ->
-                new ListCell<Utilizador>() {
+                new ListCell<FuncionarioComCartao>() {
 
                     @Override
                     protected void updateItem(
-                            Utilizador utilizador,
+                            FuncionarioComCartao item,
                             boolean vazio) {
 
-                        super.updateItem(utilizador, vazio);
+                        super.updateItem(item, vazio);
 
-                        if (vazio || utilizador == null) {
+                        if (vazio || item == null) {
                             setText(null);
                         } else {
+                            Utilizador utilizador = item.funcionario();
 
                             String estado = utilizador.isAtivo()
                                     ? "Ativo"
@@ -231,11 +235,31 @@ public class GestaoFuncionariosViewController {
                                             + utilizador.getPerfil().getNome()
                                             + " | "
                                             + estado
+                                            + descreverCartao(item.cartao())
                             );
                         }
                     }
                 }
         );
+    }
+
+    /**
+     * Texto do cartão à frente dos dados do funcionário, como na lista de reservas
+     * (ex.: "  |  Cartão 1"); "Sem cartão" se o funcionário não tem cartão.
+     */
+    private static String descreverCartao(CartaoMagnetico cartao) {
+
+        if (cartao == null) {
+            return "  |  Sem cartão";
+        }
+
+        String texto = "  |  Cartão " + cartao.getNumero();
+
+        if (!cartao.isAtivo()) {
+            texto = texto + " (desativado)";
+        }
+
+        return texto;
     }
 
     /**

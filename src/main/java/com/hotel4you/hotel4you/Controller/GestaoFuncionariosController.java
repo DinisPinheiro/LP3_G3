@@ -7,8 +7,11 @@ import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -21,8 +24,17 @@ import java.util.Set;
 public class GestaoFuncionariosController {
 
     /** Perfis dos funcionários do hotel, que recebem um cartão próprio ao serem criados (S6-06). */
-    private static final Set<Perfil> PERFIS_COM_CARTAO =
-            EnumSet.of(Perfil.GESTOR, Perfil.RECECIONISTA, Perfil.EMPRESA_RESTAURACAO);
+    private static final Set<Perfil> PERFIS_COM_CARTAO = EnumSet.of(
+            Perfil.GESTOR, Perfil.RECECIONISTA, Perfil.EMPRESA_RESTAURACAO, Perfil.FUNCIONARIO);
+
+    /**
+     * Um utilizador com o seu cartão, para a lista de funcionários.
+     *
+     * @param funcionario o utilizador
+     * @param cartao      o cartão do funcionário, ou {@code null} se não tiver (ex.: o fornecedor)
+     */
+    public record FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao) {
+    }
 
     private final UtilizadorDAO utilizadorDAO;
     private final CartaoDAO cartaoDAO;
@@ -59,7 +71,8 @@ public class GestaoFuncionariosController {
 
     /**
      * Cria um funcionário com o perfil escolhido pelo gestor. Se este controller tiver acesso aos
-     * cartões, o gestor, o rececionista e a empresa de restauração recebem um cartão próprio.
+     * cartões, o gestor, o rececionista, a empresa de restauração e o funcionário recebem um cartão
+     * próprio: o gestor fica com o cartão 1 ou 2 (só há estes dois) e os outros com os números 201 a 999.
      *
      * @param nome     nome completo
      * @param username nome de utilizador (único)
@@ -130,13 +143,52 @@ public class GestaoFuncionariosController {
             return 0;
         }
         try {
-            CartaoMagnetico cartao = CartaoMagnetico.paraFuncionario(
-                    cartaoDAO.proximoNumero(), funcionario.getId());
+            CartaoMagnetico cartao;
+            if (funcionario.getPerfil() == Perfil.GESTOR) {
+                // Os gestores só têm os cartões 1 e 2; um gestor a mais fica sem cartão.
+                int numero = cartaoDAO.proximoNumeroMestre();
+                if (numero == 0) {
+                    return 0;
+                }
+                cartao = new CartaoMagnetico(0, numero, true, true, funcionario.getId());
+            } else {
+                cartao = CartaoMagnetico.paraFuncionario(cartaoDAO.proximoNumeroFuncionario(), funcionario.getId());
+            }
             cartaoDAO.inserir(cartao);
             return cartao.getNumero();
         } catch (DAOException e) {
             throw new AcessoDadosException(
                     "O funcionário foi criado, mas não foi possível emitir-lhe o cartão: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Devolve todos os utilizadores existentes, cada um com o seu cartão (se tiver).
+     *
+     * @return os utilizadores e os respetivos cartões
+     * @throws SecurityException    se quem chama não for um gestor ativo
+     * @throws AcessoDadosException se não for possível aceder à base de dados
+     */
+    public List<FuncionarioComCartao> listarFuncionariosComCartao() {
+        exigirGestor();
+
+        try {
+            Map<Integer, CartaoMagnetico> cartoesPorUtilizador = new HashMap<>();
+            if (cartaoDAO != null) {
+                for (CartaoMagnetico cartao : cartaoDAO.listarTodos()) {
+                    if (cartao.getIdUtilizador() != null) {
+                        cartoesPorUtilizador.put(cartao.getIdUtilizador(), cartao);
+                    }
+                }
+            }
+
+            List<FuncionarioComCartao> lista = new ArrayList<>();
+            for (Utilizador utilizador : utilizadorDAO.listarTodos()) {
+                lista.add(new FuncionarioComCartao(utilizador, cartoesPorUtilizador.get(utilizador.getId())));
+            }
+            return lista;
+        } catch (DAOException e) {
+            throw new AcessoDadosException(e.getMessage(), e);
         }
     }
 

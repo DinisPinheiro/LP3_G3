@@ -9,7 +9,8 @@ public enum Perfil {
     RECECIONISTA("Rececionista"),
     GESTOR("Gestor"),
     EMPRESA_RESTAURACAO("Empresa de restauração"),
-    FORNECEDOR("Fornecedor");
+    FORNECEDOR("Fornecedor"),
+    FUNCIONARIO("Funcionário");
 
     private final String nome;
 
