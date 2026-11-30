@@ -1,16 +1,25 @@
 # Testes de persistência e IntelliJ (S7-04)
 
 ## Como funcionam
-- Cada teste de `src/test/java/.../DAO/*DAOSQLTest` cria uma base de dados **H2 nova, em memória**, a partir de
-  `src/test/resources/db/esquema_teste.sql`, e apaga-a no fim (`PersistenciaBase` + `BaseDadosH2.comEsquema`).
-- Nunca se liga ao SQL Server do ISEP; não precisa de rede nem de `db.properties`.
-- Cada entidade tem testes de **inserir, obter, atualizar, listar e eliminar**, a comparar o objeto guardado com o
-  lido (`assertMesmo...`), mais os erros (NIF repetido, chave estrangeira, valores inválidos).
-- `CheckInCheckOutPersistenciaTest` cobre o check-in e o check-out (estado, cartão, datas, quarto libertado, stock).
-- Quando se acrescenta uma tabela/coluna num script de `DATABASE/`, acrescentar também em `esquema_teste.sql`.
+- Os testes de `src/test/java/.../DAO` (`*DAOSQLTest` e `CheckInCheckOutPersistenciaTest`) correm na **mesma base de dados
+  da aplicação** (SQL Server do ISEP, lida de `db.properties`), como pediu o professor.
+- **Nada fica gravado.** Cada teste abre uma ligação e uma transação, que **nunca é confirmada**: no fim faz-se
+  *rollback* e os dados reais ficam exatamente como estavam (`BaseDadosSqlServer`). Dentro da transação o teste começa
+  com as tabelas vazias e os dados de referência de `src/test/resources/db/esquema_teste.sql` (locais, acessos, vistas).
+- Os DAO usados são os da aplicação; as transações deles (commit/rollback) funcionam normalmente dentro do teste.
+- Cada entidade tem testes de **inserir, obter, atualizar, listar e eliminar** (comparando o objeto guardado com o lido),
+  mais os erros (NIF repetido, chave estrangeira). `CheckInCheckOutPersistenciaTest` cobre o check-in e o check-out.
+- Enquanto um teste corre, as tabelas ficam bloqueadas para os outros (milissegundos por teste): **não correr os testes
+  ao mesmo tempo que alguém usa a aplicação**.
+- Escolha da base de dados: `-Dh4y.bd=sqlserver` (sempre SQL Server), `-Dh4y.bd=h2` (H2 em memória, sem rede) ou, por
+  omissão, **automático** (SQL Server se `db.properties` estiver preenchido e o servidor responder; senão H2, com aviso).
+- O H2 usa o `esquema_teste.sql`; quando se acrescenta uma tabela/coluna nos scripts de `DATABASE/`, acrescentar também lá
+  (o SQL Server real só precisa dos scripts, mas o `esquema_teste.sql` diz quais tabelas se esvaziam e que dados de
+  referência se repõem).
 
 ## Correr
-- Maven: `mvn clean test` (ou `./mvnw clean test` no Windows: `mvnw.cmd clean test`).
+- Maven: `mvn clean test`. Só SQL Server: `mvn test -Dh4y.bd=sqlserver`. Primeira vez: experimentar um só teste, por exemplo
+  `mvn test -Dh4y.bd=sqlserver -Dtest=ClienteDAOSQLTest`, e confirmar que os dados continuam iguais.
 - IntelliJ: botão direito em `src/test/java` → *Run 'All Tests'*.
 
 ## Se o IntelliJ der erro de módulo ou de JDK

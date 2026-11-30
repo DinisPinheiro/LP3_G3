@@ -25,7 +25,7 @@ import java.sql.Statement;
  * temporário, por isso os testes nunca tocam na base de dados do ISEP. Também sabe contar as sessões
  * abertas no H2, o que permite confirmar que uma operação fechou todas as ligações que abriu.
  */
-public final class BaseDadosH2 {
+public final class BaseDadosH2 implements BaseDadosTeste {
 
     /** Script (em {@code src/test/resources}) que cria a base de dados de teste completa (S7-04). */
     public static final String SCRIPT_ESQUEMA = "/db/esquema_teste.sql";
@@ -169,6 +169,7 @@ public final class BaseDadosH2 {
      * @param instrucoes instruções a executar, por ordem
      * @throws SQLException se alguma falhar
      */
+    @Override
     public void executar(String... instrucoes) throws SQLException {
         try (Connection conn = DriverManager.getConnection(url);
              Statement st = conn.createStatement()) {
@@ -199,6 +200,7 @@ public final class BaseDadosH2 {
      * @throws SQLException se não for possível apagar a base de dados
      * @throws IOException  se não for possível apagar o ficheiro de configuração temporário
      */
+    @Override
     public void fechar() throws SQLException, IOException {
         executar("SHUTDOWN");
         if (configAnterior == null) {
