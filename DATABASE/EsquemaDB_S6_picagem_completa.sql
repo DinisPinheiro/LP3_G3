@@ -8,7 +8,7 @@
         uma lista fixa de 4 valores) e cria o índice para consultar passagens por local.
      3. Acrescenta a dbo.CartaoMagnetico a coluna IdUtilizador (dono do cartão de funcionário)
         e o perfil FUNCIONARIO a dbo.Utilizador.
-     4. Os cartões dos gestores são só o 1 e o 2: o 1.º gestor fica com o cartão 1 e o 2.º com o 2.
+     4. Os cartões dos gestores são só o 1 e o 2: todos os gestores partilham ambos.
         Não há outros números para gestores. Os outros funcionários (rececionista, restauração,
         funcionário) recebem um cartão próprio, com números a partir de 201.
 
@@ -163,7 +163,7 @@ IF COL_LENGTH(N'dbo.CartaoMagnetico', N'IdUtilizador') IS NOT NULL
 CREATE UNIQUE INDEX UX_Cartao_Utilizador ON dbo.CartaoMagnetico (IdUtilizador) WHERE IdUtilizador IS NOT NULL;
 GO
 
-/* O cartão do gestor tem dono: remove a regra da primeira versão do script. */
+/* Remove a regra antiga antes de configurar os cartões partilhados. */
 IF EXISTS (SELECT 1 FROM sys.check_constraints
            WHERE name = N'CK_Cartao_Mestre_SemDono' AND parent_object_id = OBJECT_ID(N'dbo.CartaoMagnetico'))
 ALTER TABLE dbo.CartaoMagnetico DROP CONSTRAINT CK_Cartao_Mestre_SemDono;
@@ -182,115 +182,35 @@ GO
 
 
 /* ---------------------------------------------------------------------
-   4. Cartões dos gestores: só o 1 e o 2
-      Cada gestor ativo que ainda não tem o cartão 1 ou 2 fica com o que estiver livre:
-        - se esse cartão já existe sem dono (os cartões 1 e 2 do arranque), passa a ser dele;
-        - se o gestor já tinha outro cartão (ex.: o 3 ou o 201 de versões anteriores), esse cartão
-          passa a ter o número livre e as passagens ficam com ele;
-        - senão cria-se o cartão.
-      Um gestor a mais (com o 1 e o 2 já atribuídos) fica sem cartão.
+   4. Cartões dos gestores: o 1 e o 2 são partilhados por todos os gestores.
+      Não têm um dono individual. Os cartões antigos ficam desativados
+      para preservar os registos de passagens.
    --------------------------------------------------------------------- */
-DECLARE @idUtilizador INT, @numero INT, @idCartaoAtual INT, @idCartaoLivre INT;
-
-DECLARE gestores CURSOR LOCAL FAST_FORWARD FOR
-SELECT IdUtilizador FROM dbo.Utilizador WHERE Perfil = 'GESTOR' AND Ativo = 1 ORDER BY IdUtilizador;
-
-OPEN gestores;
-FETCH NEXT FROM gestores INTO @idUtilizador;
-
-WHILE @@FETCH_STATUS = 0
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico WHERE IdUtilizador = @idUtilizador AND Numero IN (1, 2))
-BEGIN
-        SET @numero = NULL;
-
-        /* Menor número entre 1 e 2 que não é de outro funcionário nem de um cartão de cliente. */
-SELECT TOP (1) @numero = n.N
-FROM (VALUES (1), (2)) AS n (N)
-WHERE NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico c
-                  WHERE c.Numero = n.N AND (c.IdUtilizador IS NOT NULL OR c.Mestre = 0))
-ORDER BY n.N;
-
-IF @numero IS NULL
-BEGIN
-            PRINT N'Aviso: o gestor ' + CAST(@idUtilizador AS NVARCHAR(20))
-                + N' fica sem cartão (os cartões 1 e 2 já estão atribuídos).';
-END
-ELSE
-BEGIN
-            SET @idCartaoAtual = (SELECT TOP (1) IdCartao FROM dbo.CartaoMagnetico WHERE IdUtilizador = @idUtilizador);
-            SET @idCartaoLivre = (SELECT TOP (1) IdCartao FROM dbo.CartaoMagnetico WHERE Numero = @numero);
-
-            IF @idCartaoLivre IS NOT NULL
-BEGIN
-                /* Já existe um cartão sem dono com esse número: passa a ser deste gestor. */
-                IF @idCartaoAtual IS NOT NULL
-BEGIN
-UPDATE dbo.Passagem SET IdCartao = @idCartaoLivre WHERE IdCartao = @idCartaoAtual;
-DELETE FROM dbo.CartaoMagnetico WHERE IdCartao = @idCartaoAtual;
-END;
-
-UPDATE dbo.CartaoMagnetico
-SET Mestre = 1, Ativo = 1, IdUtilizador = @idUtilizador
-WHERE IdCartao = @idCartaoLivre;
-END
-ELSE IF @idCartaoAtual IS NOT NULL
-BEGIN
-                /* O gestor já tinha outro cartão: passa a ter o número livre (1 ou 2). */
-UPDATE dbo.CartaoMagnetico SET Numero = @numero, Mestre = 1, Ativo = 1 WHERE IdCartao = @idCartaoAtual;
-END
-ELSE
-BEGIN
-INSERT INTO dbo.CartaoMagnetico (Numero, Mestre, Ativo, IdUtilizador)
-VALUES (@numero, 1, 1, @idUtilizador);
-END;
-END;
-END;
-
-FETCH NEXT FROM gestores INTO @idUtilizador;
-END;
-
-CLOSE gestores;
-DEALLOCATE gestores;
-GO
-
-/* Os gestores só têm o 1 e o 2: qualquer outro cartão de um gestor (ex.: 3, 4 ou 201) é apagado e,
-   se tiver passagens registadas, fica desativado e sem dono para não perder o histórico. */
-BEGIN TRY
-    DELETE c
-    FROM dbo.CartaoMagnetico c
-    JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
-    WHERE u.Perfil = 'GESTOR' AND c.Numero NOT IN (1, 2)
-      AND NOT EXISTS (SELECT 1 FROM dbo.Passagem p WHERE p.IdCartao = c.IdCartao);
-END TRY
-BEGIN CATCH
-PRINT N'Aviso: alguns cartões de gestores não puderam ser apagados.';
-END CATCH;
-GO
-
 UPDATE c
-SET c.Ativo = 0, c.Mestre = 0, c.IdUtilizador = NULL
+SET c.Ativo = 0, c.IdUtilizador = NULL
     FROM dbo.CartaoMagnetico c
 JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
 WHERE u.Perfil = 'GESTOR' AND c.Numero NOT IN (1, 2);
 GO
 
-/* Um cartão sem dono e sem ser de cliente abriria tudo a quem soubesse o número: desativa-se e, se
-   nunca foi usado, apaga-se. */
-UPDATE dbo.CartaoMagnetico SET Ativo = 0 WHERE Mestre = 1 AND IdUtilizador IS NULL;
+UPDATE dbo.CartaoMagnetico SET Ativo = 0
+WHERE Mestre = 1 AND Numero NOT IN (1, 2);
 GO
 
-BEGIN TRY
-    DELETE c
-    FROM dbo.CartaoMagnetico c
-    WHERE c.Mestre = 1 AND c.IdUtilizador IS NULL
-      AND NOT EXISTS (SELECT 1 FROM dbo.Passagem p WHERE p.IdCartao = c.IdCartao);
-END TRY
-BEGIN CATCH
-PRINT N'Aviso: alguns cartões sem dono ficaram desativados (têm registos associados).';
-END CATCH;
+UPDATE dbo.CartaoMagnetico
+SET Mestre = 1, Ativo = 1, IdUtilizador = NULL
+WHERE Numero IN (1, 2);
 GO
 
+IF NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico WHERE Numero = 1)
+INSERT INTO dbo.CartaoMagnetico (Numero, Mestre, Ativo, IdUtilizador)
+VALUES (1, 1, 1, NULL);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.CartaoMagnetico WHERE Numero = 2)
+INSERT INTO dbo.CartaoMagnetico (Numero, Mestre, Ativo, IdUtilizador)
+VALUES (2, 1, 1, NULL);
+GO
 
 /* ---------------------------------------------------------------------
    4b. Cartões dos outros funcionários (201, 202, ...); os dos clientes começam em 1001
@@ -317,6 +237,12 @@ SELECT c.Numero AS Cartao, u.Username, u.Perfil, c.Ativo
 FROM dbo.CartaoMagnetico c
          JOIN dbo.Utilizador u ON u.IdUtilizador = c.IdUtilizador
 ORDER BY c.Numero;
+GO
+
+SELECT u.Username, c.Numero AS Cartao, c.Ativo
+FROM dbo.Utilizador u
+         CROSS JOIN dbo.CartaoMagnetico c
+WHERE u.Perfil = 'GESTOR' AND c.Numero IN (1, 2);
 GO
 
 PRINT N'Picagem de cartão completa: base de dados atualizada. Pode abrir a aplicação.';

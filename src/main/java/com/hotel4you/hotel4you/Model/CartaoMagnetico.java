@@ -9,7 +9,7 @@ import com.hotel4you.hotel4you.Utils.Constantes;
  * dá acesso aos pisos 1 (restaurante e piscina) e 2 e 3 (dormidas); a verificação
  * de que o quarto é mesmo o da reserva é feita pela {@link Reserva}.
  * <p>
- * Há três tipos de cartão: o <b>mestre</b> (abre tudo; é o cartão dos gestores, com os números 1 a 99),
+ * Há três tipos de cartão: o <b>mestre</b> (abre tudo; é o cartão dos gestores, com os números 1 e 2),
  * o de <b>funcionário</b> (pertence a um utilizador, ver {@link #getIdUtilizador()}) e o de <b>cliente</b>
  * (entregue no check-in).
  * <p>
