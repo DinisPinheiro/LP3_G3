@@ -1,10 +1,8 @@
 package com.hotel4you.hotel4you.Controller;
 
-import com.hotel4you.hotel4you.DAO.PassagemDAO;
 import com.hotel4you.hotel4you.DAO.ServicoDAO;
 import com.hotel4you.hotel4you.DAO.StockDAO;
 import com.hotel4you.hotel4you.Model.Artigo;
-import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Model.enums.TipoCobranca;
@@ -14,7 +12,6 @@ import com.hotel4you.hotel4you.Utils.Utils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -28,10 +25,6 @@ import java.util.Objects;
  * <p>
  * S7-01: o gestor pode ligar um serviço a um produto do stock (ex.: o extra "Água 50cl" gasta 1 garrafa
  * de água). Nas reservas, esse produto dá baixa no stock no check-in.
- * <p>
- * O gestor pode ainda ligar um serviço a um local do hotel (ex.: o campo de padel, criado em
- * {@link GestaoLocaisController}). Quem tiver o serviço na reserva pode picar o cartão nesse local
- * ({@link com.hotel4you.hotel4you.Model.PoliticaAcesso}) e as picagens ficam registadas nele.
  */
 public class GestaoServicosController {
 
@@ -44,8 +37,6 @@ public class GestaoServicosController {
     private final ServicoDAO servicoDAO;
     /** Produtos do stock que podem ser ligados a um serviço (S7-01); {@code null} se não forem usados. */
     private final StockDAO stockDAO;
-    /** Locais do hotel que podem ser ligados a um serviço; {@code null} se não forem usados. */
-    private final PassagemDAO passagemDAO;
     private final Sessao sessao;
 
     /**
@@ -62,31 +53,9 @@ public class GestaoServicosController {
      * @param sessao     sessão com o utilizador autenticado
      */
     public GestaoServicosController(ServicoDAO servicoDAO, StockDAO stockDAO, Sessao sessao) {
-        this(servicoDAO, stockDAO, null, sessao);
-    }
-
-    /**
-     * @param servicoDAO  onde os serviços e extras são guardados
-     * @param stockDAO    stock do hotel, para ligar serviços a produtos (S7-01)
-     * @param passagemDAO locais do hotel, para ligar serviços a locais de picagem
-     * @param sessao      sessão com o utilizador autenticado
-     */
-    public GestaoServicosController(ServicoDAO servicoDAO, StockDAO stockDAO, PassagemDAO passagemDAO, Sessao sessao) {
         this.servicoDAO = Objects.requireNonNull(servicoDAO);
         this.stockDAO = stockDAO;
-        this.passagemDAO = passagemDAO;
         this.sessao = Objects.requireNonNull(sessao);
-    }
-
-    /**
-     * @return os locais do hotel a que um serviço se pode ligar, sem o quarto (vazio se os locais não forem usados)
-     * @throws SecurityException se o utilizador não for gestor
-     */
-    public List<LocalHotel> consultarLocais() {
-        exigirGestor();
-        return passagemDAO == null
-                ? List.of()
-                : passagemDAO.listarLocais().stream().filter(local -> !local.isQuarto()).toList();
     }
 
     /**
@@ -148,25 +117,11 @@ public class GestaoServicosController {
      */
     public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
                                 BigDecimal valor, TipoCobranca cobranca, Integer idProduto, int quantidadeProduto) {
-        return criarServico(tipo, nome, categoria, descricao, valor, cobranca, idProduto, quantidadeProduto, null);
-    }
-
-    /**
-     * Igual a {@link #criarServico(TipoServico, String, String, String, BigDecimal, TipoCobranca, Integer, int)},
-     * com o local do hotel a que o serviço dá acesso na picagem de cartões.
-     *
-     * @param codigoLocal código do local ligado ao serviço (ex.: {@code CAMPO_DE_PADEL}), ou {@code null} se não tiver
-     * @throws IllegalArgumentException também se o local não existir ou for o quarto
-     */
-    public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
-                                BigDecimal valor, TipoCobranca cobranca, Integer idProduto, int quantidadeProduto,
-                                String codigoLocal) {
         exigirGestor();
         BigDecimal preco = validar(tipo, nome, categoria, descricao, valor, cobranca);
         exigirNomeLivre(nome, 0);
         Servico servico = new Servico(0, tipo, nome, categoria, descricao, preco, cobranca, true);
         ligarProduto(servico, idProduto, quantidadeProduto);
-        ligarLocal(servico, codigoLocal);
         return servicoDAO.inserir(servico);
     }
 
@@ -188,7 +143,7 @@ public class GestaoServicosController {
      */
     public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo) {
-        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, false, null, 0, false, null);
+        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, false, null, 0);
     }
 
     /**
@@ -203,29 +158,12 @@ public class GestaoServicosController {
     public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo,
                               Integer idProduto, int quantidadeProduto) {
-        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto,
-                false, null);
-    }
-
-    /**
-     * Igual a {@link #editarServico(int, TipoServico, String, String, String, BigDecimal, TipoCobranca, boolean, Integer, int)},
-     * com o local do hotel a que o serviço dá acesso na picagem de cartões. Mudar o local só se aplica às picagens
-     * seguintes; as passagens já registadas mantêm o local onde foram feitas.
-     *
-     * @param codigoLocal código do local ligado ao serviço, ou {@code null} para deixar de ter local
-     * @throws IllegalArgumentException também se o local não existir ou for o quarto
-     */
-    public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
-                              BigDecimal valor, TipoCobranca cobranca, boolean ativo,
-                              Integer idProduto, int quantidadeProduto, String codigoLocal) {
-        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto,
-                true, codigoLocal);
+        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto);
     }
 
     private void editar(int id, TipoServico tipo, String nome, String categoria, String descricao,
                         BigDecimal valor, TipoCobranca cobranca, boolean ativo,
-                        boolean mudaProduto, Integer idProduto, int quantidadeProduto,
-                        boolean mudaLocal, String codigoLocal) {
+                        boolean mudaProduto, Integer idProduto, int quantidadeProduto) {
         exigirGestor();
         Servico servico = servicoDAO.procurarPorId(id)
                 .orElseThrow(() -> new IllegalArgumentException("O serviço ou extra selecionado não existe."));
@@ -233,9 +171,6 @@ public class GestaoServicosController {
         exigirNomeLivre(nome, id);
         if (mudaProduto) {
             ligarProduto(servico, idProduto, quantidadeProduto);
-        }
-        if (mudaLocal) {
-            ligarLocal(servico, codigoLocal);
         }
 
         servico.setTipo(tipo);
@@ -297,20 +232,6 @@ public class GestaoServicosController {
                 .orElseThrow(() -> new IllegalArgumentException("Escolha um produto que exista em stock."));
         produto.exigirUnidadePrincipal();   // S7-02: a quantidade por unidade do serviço é na unidade principal
         servico.ligarProduto(produto, quantidade);
-    }
-
-    /** Liga o serviço ao local escolhido (lido agora da base de dados) ou desliga-o se não houver local. */
-    private void ligarLocal(Servico servico, String codigoLocal) {
-        if (codigoLocal == null || codigoLocal.isBlank()) {
-            servico.desligarLocal();
-            return;
-        }
-        if (passagemDAO == null) {
-            throw new IllegalStateException("Os locais não estão disponíveis neste ecrã.");
-        }
-        LocalHotel local = passagemDAO.procurarLocal(codigoLocal.trim().toUpperCase(Locale.ROOT))
-                .orElseThrow(() -> new IllegalArgumentException("Escolha um local que exista."));
-        servico.ligarLocal(local);   // recusa o quarto
     }
 
     private void exigirNomeLivre(String nome, int idIgnorado) {

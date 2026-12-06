@@ -48,6 +48,9 @@ public class Main extends Application {
 
         StockDAO stockDAO = new StockDAOSQL();
 
+        // Sugestões e queixas dos clientes (S8-02)
+        SugestaoQueixaDAO sugestaoQueixaDAO = new SugestaoQueixaDAOSQL();
+
         FornecedorDAO fornecedorDAO = new FornecedorDAOSQL();
 
         ImportacaoDAO importacaoDAO = new ImportacaoDAOSQL();
@@ -102,15 +105,6 @@ public class Main extends Application {
                 new GestaoServicosController(
                         servicoDAO,
                         stockDAO,
-                        passagemDAO,
-                        sessao
-                );
-
-        // Locais do hotel onde se pica o cartão (o campo de padel, por exemplo)
-        GestaoLocaisController gestaoLocaisController =
-                new GestaoLocaisController(
-                        passagemDAO,
-                        servicoDAO,
                         sessao
                 );
 
@@ -155,6 +149,15 @@ public class Main extends Application {
                         reservaDAO,
                         quartoDAO,
                         utilizadorDAO,
+                        sessao
+                );
+
+        // Sugestões e queixas dos clientes (S8-02)
+        SugestoesQueixasController sugestoesQueixasController =
+                new SugestoesQueixasController(
+                        sugestaoQueixaDAO,
+                        clienteDAO,
+                        reservaDAO,
                         sessao
                 );
 
@@ -249,6 +252,20 @@ public class Main extends Application {
                 );
             }
 
+            if (tipo == RegistoSugestaoViewController.class) {
+
+                return new RegistoSugestaoViewController(
+                        sugestoesQueixasController
+                );
+            }
+
+            if (tipo == ConsultaSugestoesViewController.class) {
+
+                return new ConsultaSugestoesViewController(
+                        sugestoesQueixasController
+                );
+            }
+
             if (tipo == GestaoVistasViewController.class) {
 
                 return new GestaoVistasViewController(
@@ -260,13 +277,6 @@ public class Main extends Application {
 
                 return new GestaoServicosViewController(
                         gestaoServicosController
-                );
-            }
-
-            if (tipo == GestaoLocaisViewController.class) {
-
-                return new GestaoLocaisViewController(
-                        gestaoLocaisController
                 );
             }
 

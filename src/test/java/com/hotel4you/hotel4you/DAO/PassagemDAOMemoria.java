@@ -15,7 +15,7 @@ import java.util.Optional;
  */
 public class PassagemDAOMemoria implements PassagemDAO {
 
-    private final List<LocalHotel> locais = new ArrayList<>(locaisPadrao());
+    private final List<LocalHotel> locais = locaisPadrao();
     private final List<Passagem> passagens = new ArrayList<>();
 
     /** @return os 8 locais do hotel, como no script SQL */
@@ -46,41 +46,6 @@ public class PassagemDAOMemoria implements PassagemDAO {
         }
         passagem.setId(passagens.size() + 1);
         passagens.add(passagem);
-    }
-
-    @Override
-    public LocalHotel inserirLocal(LocalHotel local) {
-        if (procurarLocal(local.getCodigo()).isPresent()) {
-            throw new DAOException("Já existe um local com o código '" + local.getCodigo() + "'.");
-        }
-        int proximoId = locais.stream().mapToInt(LocalHotel::getId).max().orElse(0) + 1;
-        LocalHotel guardado = new LocalHotel(proximoId, local.getCodigo(), local.getNome(), local.getPiso(),
-                local.isExigeServico());
-        locais.add(guardado);
-        return guardado;
-    }
-
-    @Override
-    public void atualizarLocal(LocalHotel local) {
-        for (int i = 0; i < locais.size(); i++) {
-            if (locais.get(i).getCodigo().equals(local.getCodigo())) {
-                locais.set(i, new LocalHotel(locais.get(i).getId(), local.getCodigo(), local.getNome(),
-                        local.getPiso(), local.isExigeServico()));
-                return;
-            }
-        }
-        throw new DAOException("O local '" + local.getCodigo() + "' não existe.");
-    }
-
-    @Override
-    public void removerLocal(String codigo) {
-        if (procurarLocal(codigo).isEmpty()) {
-            throw new DAOException("O local '" + codigo + "' não existe.");
-        }
-        if (passagens.stream().anyMatch(p -> p.getLocal().equals(codigo))) {
-            throw new DAOException("O local já tem passagens, serviços ou acessos ligados e não pode ser removido.");
-        }
-        locais.removeIf(l -> l.getCodigo().equals(codigo));
     }
 
     @Override
