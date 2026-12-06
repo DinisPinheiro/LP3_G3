@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.GestaoServicosController;
 import com.hotel4you.hotel4you.Model.Artigo;
+import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.TipoCobranca;
 import com.hotel4you.hotel4you.Model.enums.TipoServico;
@@ -31,6 +32,9 @@ import java.util.Optional;
  * <p>
  * S7-01: o gestor pode escolher o produto do stock que o serviço gasta (ex.: bebidas) e a quantidade
  * por unidade; "Sem produto" desliga o serviço do stock.
+ * <p>
+ * O gestor pode ainda escolher o local do hotel a que o serviço dá acesso na picagem de cartões (ex.: o campo
+ * de padel); "Sem local" desliga o serviço de qualquer local. Os locais criam-se em {@code GestaoLocaisView.fxml}.
  * <p>
  * S7-05: as leituras e as gravações correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
@@ -71,6 +75,8 @@ public class GestaoServicosViewController {
     private ComboBox<Artigo> campoProduto;
     @FXML
     private TextField campoQuantidadeProduto;
+    @FXML
+    private ComboBox<LocalHotel> campoLocal;
 
     /**
      * @param controller controller que configura os serviços e extras
@@ -98,6 +104,7 @@ public class GestaoServicosViewController {
         if (configura) {
             configurarTipos();
             configurarProdutos();
+            configurarLocais();
             listaServicos.getSelectionModel().selectedItemProperty().addListener((observavel, antigo, novo) -> {
                 if (novo != null) {
                     labelMensagem.setText("");
@@ -135,6 +142,8 @@ public class GestaoServicosViewController {
             }
         }
         // Os campos são lidos aqui, na thread do JavaFX; só a gravação corre em segundo plano.
+        LocalHotel local = campoLocal.getValue();
+        String codigoLocal = local == null ? null : local.getCodigo();
         TipoServico tipo = campoTipo.getValue();
         String nome = campoNome.getText();
         String categoria = campoCategoria.getText();
@@ -145,7 +154,7 @@ public class GestaoServicosViewController {
         if (servicoSelecionado == null) {
             SegundoPlano.gravar(labelMensagem, "Criar serviço",
                     () -> controller.criarServico(tipo, nome, categoria, descricao, preco.get(), cobranca,
-                            idProduto, quantidade),
+                            idProduto, quantidade, codigoLocal),
                     criado -> atualizarLista(() -> {
                         selecionarPorId(criado.getId());
                         mostrar("'" + criado.getNome() + "' criado.", COR_SUCESSO);
@@ -156,7 +165,7 @@ public class GestaoServicosViewController {
             SegundoPlano.gravar(labelMensagem, "Guardar serviço",
                     () -> {
                         controller.editarServico(id, tipo, nome, categoria, descricao, preco.get(), cobranca, ativo,
-                                idProduto, quantidade);
+                                idProduto, quantidade, codigoLocal);
                         return null;
                     },
                     semResultado -> atualizarLista(() -> {
@@ -178,6 +187,12 @@ public class GestaoServicosViewController {
     private void onSemProduto() {
         campoProduto.setValue(null);
         campoQuantidadeProduto.clear();
+    }
+
+    /** Chamado pelo botão "Sem local": o serviço deixa de dar acesso a um local na picagem de cartões. */
+    @FXML
+    private void onSemLocal() {
+        campoLocal.setValue(null);
     }
 
     /** Chamado pelo botão "Voltar ao menu". */
@@ -236,6 +251,43 @@ public class GestaoServicosViewController {
         });
     }
 
+    private void configurarLocais() {
+        SegundoPlano.executar("Locais do hotel (serviços)", controller::consultarLocais,
+                locais -> {
+                    campoLocal.setItems(FXCollections.observableArrayList(locais));
+                    // Se já havia um serviço aberto, volta a escolher o seu local na lista nova.
+                    if (servicoSelecionado != null) {
+                        selecionarLocal(servicoSelecionado.getLocal());
+                    }
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
+        campoLocal.setConverter(new StringConverter<LocalHotel>() {
+            @Override
+            public String toString(LocalHotel local) {
+                return local == null ? "" : local.getNome();
+            }
+
+            @Override
+            public LocalHotel fromString(String texto) {
+                return null;
+            }
+        });
+    }
+
+    /** Escolhe na lista o local com o mesmo código (os objetos vêm de leituras diferentes). */
+    private void selecionarLocal(LocalHotel local) {
+        campoLocal.setValue(null);
+        if (local == null) {
+            return;
+        }
+        for (LocalHotel item : campoLocal.getItems()) {
+            if (item.getCodigo().equals(local.getCodigo())) {
+                campoLocal.setValue(item);
+                return;
+            }
+        }
+    }
+
     /** Escolhe na lista o produto com o mesmo id (os objetos vêm de leituras diferentes). */
     private void selecionarProduto(Artigo produto) {
         campoProduto.setValue(null);
@@ -282,6 +334,7 @@ public class GestaoServicosViewController {
         campoAtivo.setDisable(true);
         campoProduto.setValue(null);
         campoQuantidadeProduto.clear();
+        campoLocal.setValue(null);
         labelModo.setText("Novo serviço ou extra");
     }
 
@@ -297,6 +350,7 @@ public class GestaoServicosViewController {
         campoAtivo.setDisable(false);
         selecionarProduto(servico.getProduto());
         campoQuantidadeProduto.setText(servico.temProduto() ? String.valueOf(servico.getQuantidadeProduto()) : "");
+        selecionarLocal(servico.getLocal());
         labelModo.setText("A editar: " + servico.getNome());
     }
 
@@ -310,9 +364,10 @@ public class GestaoServicosViewController {
         String estado = servico.isAtivo() ? "" : "  |  Inativo";
         String descricao = servico.getDescricao().isBlank() ? "" : "\n" + servico.getDescricao();
         String produto = servico.temProduto() ? "\nStock: " + servico.getQuantidadeProduto() + " "
-                + servico.getProduto().getUnidade() + " de " + servico.getProduto().getNome() + " por unidade" : "";
+                                                + servico.getProduto().getUnidade() + " de " + servico.getProduto().getNome() + " por unidade" : "";
+        String local = servico.temLocal() ? "\nLocal de picagem: " + servico.getLocal().getNome() : "";
         return servico.getNome() + "  |  " + servico.getTipo().getNome() + categoria + "\n"
                 + Utils.formatarPreco(servico.getValor()) + " " + servico.getCobranca().getNome().toLowerCase()
-                + estado + descricao + produto;
+                + estado + descricao + produto + local;
     }
 }
