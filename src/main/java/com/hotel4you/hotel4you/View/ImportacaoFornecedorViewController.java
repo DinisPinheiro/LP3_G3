@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.ImportacaoFornecedorController;
+import com.hotel4you.hotel4you.Model.AlteracaoFicha;
 import com.hotel4you.hotel4you.Model.Fornecedor;
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
@@ -14,8 +15,10 @@ import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -27,6 +30,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -54,11 +58,27 @@ public class ImportacaoFornecedorViewController {
     /** Ficheiro válido e do fornecedor, à espera de ser enviado; {@code null} se não houver. */
     private Path ficheiroValido;
 
+    /** Dados do ficheiro válido, para comparar com a ficha antes de enviar (S8-04); {@code null} se não houver. */
+    private EncomendaFornecedor encomendaValida;
+
+    /** Ficha do fornecedor com sessão iniciada, como está na base de dados; {@code null} até ser lida. */
+    private Fornecedor fornecedorAtual;
+
     /** Último ficheiro escolhido, para o voltar a validar depois de o fornecedor importar o XSD. */
     private Path ficheiroEscolhido;
 
     @FXML
     private Label labelFornecedor;
+    @FXML
+    private Label labelFichaCodigo;
+    @FXML
+    private Label labelFichaNome;
+    @FXML
+    private Label labelFichaMorada;
+    @FXML
+    private Label labelFichaCodigoPostal;
+    @FXML
+    private Label labelFichaCidade;
     @FXML
     private Button botaoEscolher;
     @FXML
@@ -101,8 +121,6 @@ public class ImportacaoFornecedorViewController {
     private Label labelTotais;
     @FXML
     private TextArea areaErros;
-    @FXML
-    private CheckBox checkAtualizarFicha;
     @FXML
     private Button botaoEnviar;
     @FXML
@@ -199,20 +217,68 @@ public class ImportacaoFornecedorViewController {
                 erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
-    /** Chamado pelo botão "Enviar ao hotel". */
+    /**
+     * Chamado pelo botão "Enviar ao hotel". Se o ficheiro trouxer dados diferentes dos da ficha, pergunta
+     * primeiro se a ficha deve ser atualizada, mostrando o que muda (S8-04).
+     */
     @FXML
     private void onEnviar() {
         if (ficheiroValido == null) {
             return;
         }
-        Path caminho = ficheiroValido;
-        boolean atualizarFicha = checkAtualizarFicha.isSelected();
+        List<AlteracaoFicha> alteracoes = (fornecedorAtual == null || encomendaValida == null)
+                ? List.of() : fornecedorAtual.alteracoesCom(encomendaValida.fornecedor());
+        boolean atualizarFicha = false;
+        if (!alteracoes.isEmpty()) {
+            Optional<Boolean> escolha = perguntarSeAtualiza(alteracoes);
+            if (escolha.isEmpty()) {
+                mostrar("Envio cancelado.", COR_NEUTRA);
+                return;
+            }
+            atualizarFicha = escolha.get();
+        }
+        enviar(ficheiroValido, atualizarFicha);
+    }
+
+    /**
+     * Mostra o que muda na ficha e deixa o fornecedor escolher.
+     *
+     * @return {@code true} para enviar e atualizar a ficha, {@code false} para enviar sem a atualizar,
+     *         vazio se cancelou o envio
+     */
+    private Optional<Boolean> perguntarSeAtualiza(List<AlteracaoFicha> alteracoes) {
+        ButtonType atualizar = new ButtonType("Enviar e atualizar a ficha", ButtonBar.ButtonData.YES);
+        ButtonType semAtualizar = new ButtonType("Enviar sem atualizar", ButtonBar.ButtonData.NO);
+        ButtonType cancelar = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert dialogo = new Alert(Alert.AlertType.CONFIRMATION, textoDasAlteracoes(alteracoes),
+                atualizar, semAtualizar, cancelar);
+        dialogo.setTitle("Atualizar a ficha");
+        dialogo.setHeaderText("O ficheiro tem dados diferentes da sua ficha. Quer atualizá-la?");
+        Optional<ButtonType> resposta = dialogo.showAndWait();
+        if (resposta.isEmpty() || resposta.get() == cancelar) {
+            return Optional.empty();
+        }
+        return Optional.of(resposta.get() == atualizar);
+    }
+
+    private static String textoDasAlteracoes(List<AlteracaoFicha> alteracoes) {
+        return alteracoes.stream()
+                .map(a -> a.campo() + ": " + valorOuVazio(a.antes()) + "  →  " + valorOuVazio(a.depois()))
+                .collect(Collectors.joining(System.lineSeparator()));
+    }
+
+    private static String valorOuVazio(String valor) {
+        return valor.isEmpty() ? "(vazio)" : valor;
+    }
+
+    private void enviar(Path caminho, boolean atualizarFicha) {
         SegundoPlano.gravar(labelMensagem, "Enviar encomenda", () -> controller.enviar(caminho, atualizarFicha),
                 enviada -> {
                     limparResultado();
                     ficheiroEscolhido = null;
                     labelFicheiro.setText("Nenhum ficheiro escolhido.");
                     mostrar("Ficheiro enviado: encomenda " + enviada.getNumeroEncomenda()
+                            + (atualizarFicha ? ". A ficha foi atualizada" : "")
                             + ". Fica pendente até o hotel o aprovar.", COR_SUCESSO);
                     mostrarFornecedor();
                 },
@@ -235,6 +301,7 @@ public class ImportacaoFornecedorViewController {
                     labelMensagem.setText("");
                     mostrarDados(encomenda);
                     ficheiroValido = caminho;
+                    encomendaValida = encomenda;
                     botaoEnviar.setDisable(false);
                 },
                 erro -> {
@@ -257,25 +324,23 @@ public class ImportacaoFornecedorViewController {
                         controller.descreverXsd()),
                 dados -> {
                     Fornecedor fornecedor = dados.fornecedor();
-                    labelFornecedor.setText("Fornecedor: " + fornecedor.getNome() + " (" + fornecedor.getIdentificador() + ")"
-                            + moradaEmTexto(fornecedor));
-                    // Conta base ainda sem morada: sugere preencher a ficha com os dados do primeiro XML.
-                    checkAtualizarFicha.setSelected(fornecedor.getMorada().isEmpty() && fornecedor.getCidade().isEmpty());
+                    fornecedorAtual = fornecedor;
+                    labelFichaCodigo.setText(fornecedor.getIdentificador());
+                    labelFichaNome.setText(fornecedor.getNome());
+                    labelFichaMorada.setText(fornecedor.getMorada());
+                    labelFichaCodigoPostal.setText(fornecedor.getCodigoPostal());
+                    labelFichaCidade.setText(fornecedor.getCidade());
                     tabelaImportacoes.setItems(FXCollections.observableArrayList(dados.importacoes()));
                     labelXsd.setText(dados.xsd());
                 },
                 erro -> {
                     labelFornecedor.setText(erro.getMessage());
                     labelFornecedor.setStyle(COR_ERRO);
+                    labelFornecedor.setVisible(true);
+                    labelFornecedor.setManaged(true);
                     botaoEscolher.setDisable(true);
                     botaoEscolherXsd.setDisable(true);
                 });
-    }
-
-    private static String moradaEmTexto(Fornecedor fornecedor) {
-        String morada = String.join(" ", fornecedor.getMorada(), fornecedor.getCodigoPostal(),
-                fornecedor.getCidade()).trim();
-        return morada.isEmpty() ? "" : "  |  " + morada;
     }
 
     private void mostrarDados(EncomendaFornecedor encomenda) {
@@ -312,6 +377,7 @@ public class ImportacaoFornecedorViewController {
 
     private void limparResultado() {
         ficheiroValido = null;
+        encomendaValida = null;
         botaoEnviar.setDisable(true);
         labelCabecalho.setText("");
         labelTotais.setText("");

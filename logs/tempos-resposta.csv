@@ -9,3 +9,9 @@ data_hora;rede;operacao;resultado;total_ms;ligacao_ms;consulta_ms;ligacoes_novas
 2026-11-29 16:16:16;não indicada;Reservas ativas;ok;486;0;486;0;2
 2026-11-29 16:16:18;não indicada;Reservas para editar;ok;1327;0;1327;0;1
 2026-11-29 16:16:25;não indicada;Configuração de quartos;ok;838;1;837;0;7
+2026-12-06 15:36:32;não indicada;Verificar ligação à base de dados;ok;597;544;53;1;0
+2026-12-06 15:36:54;não indicada;Login;ok;154;14;140;0;1
+2026-12-06 15:36:57;não indicada;Dados do fornecedor;ok;2051;0;2051;0;5
+2026-12-06 15:38:00;não indicada;Validar ficheiro do fornecedor;erro;138;14;124;0;2
+2026-12-06 15:38:09;não indicada;Validar ficheiro do fornecedor;erro;42;0;42;0;2
+2026-12-06 15:38:18;não indicada;Validar ficheiro do fornecedor;erro;71;0;71;0;3
