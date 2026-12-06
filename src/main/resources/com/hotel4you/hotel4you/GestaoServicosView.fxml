@@ -65,9 +65,17 @@
             <Label text="Qtd. por unidade" GridPane.rowIndex="8" GridPane.columnIndex="0"/>
             <TextField fx:id="campoQuantidadeProduto" promptText="ex.: 1" maxWidth="Infinity"
                        GridPane.rowIndex="8" GridPane.columnIndex="1"/>
+            <Label text="Local (picagem)" GridPane.rowIndex="9" GridPane.columnIndex="0"/>
+            <HBox spacing="6" GridPane.rowIndex="9" GridPane.columnIndex="1">
+                <ComboBox fx:id="campoLocal" promptText="ex.: Campo de padel (opcional)" maxWidth="Infinity"
+                          HBox.hgrow="ALWAYS"/>
+                <Button text="Sem local" onAction="#onSemLocal"/>
+            </HBox>
         </GridPane>
         <Label text="O produto do stock dá baixa no check-in da reserva." wrapText="true"
                style="-fx-text-fill: #666666;"/>
+        <Label text="Quem tiver este serviço na reserva pode picar o cartão no local escolhido (os locais criam-se em Configurar locais)."
+               wrapText="true" style="-fx-text-fill: #666666;"/>
 
         <HBox spacing="8">
             <Button text="Novo" onAction="#onNovo"/>

@@ -87,7 +87,9 @@ public final class BaseDadosH2 implements BaseDadosTeste {
                         + "ValorVistaNoite DECIMAL(10,2))",
                 "CREATE TABLE dbo.Servico (IdServico INT IDENTITY(1,1) PRIMARY KEY, Nome NVARCHAR(100), "
                         + "Categoria NVARCHAR(50), Descricao NVARCHAR(200), Tipo VARCHAR(10), Valor DECIMAL(10,2), "
-                        + "Cobranca VARCHAR(12), Ativo BIT)",
+                        + "Cobranca VARCHAR(12), Ativo BIT, IdLocal INT)",
+                "CREATE TABLE dbo.LocalHotel (IdLocal INT IDENTITY(1,1) PRIMARY KEY, Codigo VARCHAR(30) NOT NULL UNIQUE, "
+                        + "Nome NVARCHAR(60) NOT NULL, Piso SMALLINT, ExigeServico BIT NOT NULL DEFAULT 0)",
                 "CREATE TABLE dbo.ConsumoServico (IdConsumo INT IDENTITY(1,1) PRIMARY KEY, IdReserva INT NOT NULL, "
                         + "IdServico INT NOT NULL, Quantidade INT NOT NULL, Data DATE NOT NULL, "
                         + "ValorUnitario DECIMAL(10,2), Cobranca VARCHAR(12))",
