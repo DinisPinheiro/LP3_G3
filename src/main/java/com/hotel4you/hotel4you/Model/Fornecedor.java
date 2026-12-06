@@ -2,6 +2,9 @@ package com.hotel4you.hotel4you.Model;
 
 import com.hotel4you.hotel4you.Model.encomenda.FornecedorEncomenda;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Empresa que entrega material ao hotel. É criada pelo gestor (com conta de login própria) ou fica
  * guardada quando dá entrada o primeiro XML desse fornecedor. O código ({@link #getIdentificador()})
@@ -88,6 +91,31 @@ public class Fornecedor {
         }
         atualizarFicha(dados.nome(), juntarMorada(dados.morada1(), dados.morada2()),
                 dados.codigoPostal(), dados.cidade());
+    }
+
+    /**
+     * Compara a ficha com os dados do fornecedor que vêm num ficheiro (XML ou JSON), sem alterar nada.
+     * Só devolve os campos que mudariam (nome, morada, código postal e cidade); o código do fornecedor
+     * nunca muda. É o que o fornecedor vê antes de confirmar a atualização (S8-04).
+     *
+     * @param dados dados do fornecedor lidos do ficheiro
+     * @return as diferenças, pela ordem da ficha; lista vazia se o ficheiro não traz nada de novo
+     */
+    public List<AlteracaoFicha> alteracoesCom(FornecedorEncomenda dados) {
+        List<AlteracaoFicha> alteracoes = new ArrayList<>();
+        acrescentarSeDiferente(alteracoes, "Nome", nome, dados.nome());
+        acrescentarSeDiferente(alteracoes, "Morada", morada, juntarMorada(dados.morada1(), dados.morada2()));
+        acrescentarSeDiferente(alteracoes, "Código postal", codigoPostal, dados.codigoPostal());
+        acrescentarSeDiferente(alteracoes, "Cidade", cidade, dados.cidade());
+        return alteracoes;
+    }
+
+    private static void acrescentarSeDiferente(List<AlteracaoFicha> alteracoes, String campo, String antes,
+                                               String depois) {
+        String novoValor = limpar(depois);
+        if (!antes.equals(novoValor)) {
+            alteracoes.add(new AlteracaoFicha(campo, antes, novoValor));
+        }
     }
 
     /**

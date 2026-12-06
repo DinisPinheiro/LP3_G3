@@ -38,6 +38,31 @@ public interface PassagemDAO {
     Optional<LocalHotel> procurarLocal(String codigo);
 
     /**
+     * Cria um local novo (ex.: o campo de padel). O código tem de ser único.
+     *
+     * @param local local a criar ({@code id} 0)
+     * @return o local guardado, já com identificador
+     * @throws DAOException se já existir um local com esse código ou não for possível guardar
+     */
+    LocalHotel inserirLocal(LocalHotel local);
+
+    /**
+     * Altera o nome, o piso e a exigência de serviço de um local. O código não muda (as passagens guardam-no).
+     *
+     * @param local local com os dados novos (identificado pelo código)
+     * @throws DAOException se o local não existir ou não for possível guardar
+     */
+    void atualizarLocal(LocalHotel local);
+
+    /**
+     * Remove um local que nunca foi usado.
+     *
+     * @param codigo código do local
+     * @throws DAOException se o local não existir, ou se já tiver passagens, serviços ou acessos ligados
+     */
+    void removerLocal(String codigo);
+
+    /**
      * A tabela de acessos por perfil ({@code dbo.AcessoPerfil}): os códigos dos locais que cada perfil
      * (profissão) pode picar com o cartão de funcionário. Um perfil sem linhas na tabela não aparece no
      * resultado (não tem acesso a nenhum local).

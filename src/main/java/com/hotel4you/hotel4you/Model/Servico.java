@@ -16,6 +16,10 @@ import java.math.BigDecimal;
  * S7-01: um serviço pode estar ligado a um produto do stock (ex.: o extra "Água 50cl" gasta 1 garrafa
  * de água por unidade). Numa reserva, a quantidade do serviço × a quantidade do produto dá baixa no
  * stock no check-in, como os equipamentos do quarto ({@link Reserva}).
+ * <p>
+ * Um serviço pode estar ligado a um local do hotel ({@link LocalHotel}, ex.: o campo de padel). Se a reserva
+ * tiver o serviço, o cartão do cliente abre esse local ({@link PoliticaAcesso#paraCliente}) e as picagens ficam
+ * registadas nesse local.
  */
 public class Servico {
 
@@ -31,6 +35,8 @@ public class Servico {
     private Artigo produto;
     /** Quantidade do produto por cada unidade do serviço (0 se não houver produto). */
     private int quantidadeProduto;
+    /** Local do hotel que o serviço dá a conhecer à picagem de cartões; {@code null} se não tiver local. */
+    private LocalHotel local;
 
     /**
      * Cria um extra ativo, sem descrição e cobrado por unidade (construtor mantido por compatibilidade).
@@ -238,6 +244,37 @@ public class Servico {
     /** @return quantidade do produto por cada unidade do serviço (0 se não houver produto) */
     public int getQuantidadeProduto() {
         return quantidadeProduto;
+    }
+
+    /**
+     * Liga o serviço a um local do hotel: quem tiver o serviço na reserva pode picar o cartão nesse local.
+     *
+     * @param local local do hotel (não pode ser o quarto, que abre sempre com o cartão da reserva)
+     * @throws IllegalArgumentException se o local for nulo ou for o quarto
+     */
+    public void ligarLocal(LocalHotel local) {
+        if (local == null) {
+            throw new IllegalArgumentException("Escolha o local do serviço.");
+        }
+        if (local.isQuarto()) {
+            throw new IllegalArgumentException("O quarto não pode ser o local de um serviço: o cartão já o abre pela reserva.");
+        }
+        this.local = local;
+    }
+
+    /** O serviço deixa de estar ligado a um local. */
+    public void desligarLocal() {
+        this.local = null;
+    }
+
+    /** @return {@code true} se o serviço está ligado a um local do hotel */
+    public boolean temLocal() {
+        return local != null;
+    }
+
+    /** @return o local do hotel ligado ao serviço, ou {@code null} */
+    public LocalHotel getLocal() {
+        return local;
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.Model;
 
 import static com.hotel4you.hotel4you.Model.OpcaoMenu.*;
+import static com.hotel4you.hotel4you.Model.OpcaoMenu.CONFIGURAR_LOCAIS;
 
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
@@ -19,7 +20,7 @@ public enum AreaMenu {
     CLIENTES("Registar e consultar clientes", "Clientes", REGISTAR_CLIENTE),
     DISPONIBILIDADE("Consultar disponibilidade de quarto", "Disponibilidade de quartos", CONSULTAR_DISPONIBILIDADE),
     RESERVAS("Reservas", "Reservas", CRIAR_RESERVA, EDITAR_RESERVA, RESERVAS_ATIVAS, HISTORICO_RESERVAS, CANCELAR_RESERVA, APAGAR_RESERVAS, CHECK_IN, CHECK_OUT),
-    SERVICOS("Serviços e extras", "Serviços e extras", SERVICOS_E_EXTRAS, SERVICOS_QUARTO),
+    SERVICOS("Serviços e extras", "Serviços e extras", SERVICOS_E_EXTRAS, SERVICOS_QUARTO, CONFIGURAR_LOCAIS),
     STOCK("Stock", "Stock", GERIR_STOCK, APROVAR_ENTREGAS),
     FORNECEDORES("Fornecedores", "Fornecedores", ENVIAR_ENTREGA_XML, GERIR_FORNECEDORES),
     COZINHA("Cozinha e restaurante", "Cozinha e restaurante", COZINHA_RESTAURANTE),
