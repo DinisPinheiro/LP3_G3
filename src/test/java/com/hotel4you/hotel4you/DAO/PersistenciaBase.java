@@ -18,10 +18,11 @@ import java.sql.SQLException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Base dos testes de persistência (S7-04): os testes correm na <b>mesma base de dados da aplicação</b> (SQL Server
- * do ISEP, de {@code db.properties}), dentro de uma transação que nunca é gravada: no fim tudo volta atrás e os
- * dados reais não mudam (ver {@link BaseDadosSqlServer}). Sem ligação ao servidor usam um H2 em memória criado por
- * {@code src/test/resources/db/esquema_teste.sql} (ver {@link BaseDadosTeste#criar(String)}).
+ * Base dos testes de persistência (S7-04, S8-06): cada teste corre numa <b>base de dados de teste isolada da de
+ * produção</b>, criada de raiz pelo script SQL {@code src/test/resources/db/esquema_teste.sql} (H2 em memória) e
+ * apagada no fim, por isso os testes passam em qualquer computador e nunca mexem nos dados reais. Opcionalmente,
+ * com {@code -Dh4y.bd=sqlserver}, correm no SQL Server dentro de uma transação que nunca é gravada (ver
+ * {@link BaseDadosTeste#criar(String)} e {@link BaseDadosSqlServer}).
  * <p>
  * Tem os DAO de SQL Server (os mesmos que a aplicação usa) e métodos para guardar os dados de que um teste
  * precisa para respeitar as chaves estrangeiras (um quarto para a reserva, um utilizador para o fornecedor, ...).

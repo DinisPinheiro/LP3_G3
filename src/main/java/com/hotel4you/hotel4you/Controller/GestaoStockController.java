@@ -16,6 +16,7 @@ import com.hotel4you.hotel4you.Model.enums.TipoMovimento;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -94,17 +95,62 @@ public class GestaoStockController {
      * @throws AcessoDadosException     se não for possível guardar
      */
     public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes) {
+        return darEntrada(encomenda, conversoes, Map.of());
+    }
+
+    /**
+     * Igual a {@link #darEntrada(EncomendaFornecedor, Map)}, com a indicação de que produtos novos são
+     * consumíveis (S8-05). A indicação só conta na <b>criação</b> do produto: um produto que já existe em
+     * stock mantém a que tem (troca-se em "Consumível sim/não", na consulta do stock).
+     *
+     * @param encomenda   encomenda lida de um ficheiro válido
+     * @param conversoes  unidades por caixa de cada produto, pela descrição do produto
+     * @param consumiveis para cada produto novo, pela descrição (maiúsculas e minúsculas não contam),
+     *                    {@code true} se é consumível; sem indicação o produto novo fica como não consumível
+     * @return o número de linhas que deram entrada
+     * @throws com.hotel4you.hotel4you.Model.ConversaoEmFaltaException se uma linha vier em caixas sem
+     *                                  conversão conhecida; nada é guardado
+     * @throws IllegalArgumentException se alguma linha for inválida; nada é guardado
+     * @throws SecurityException        se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException     se não for possível guardar
+     */
+    public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes,
+                          Map<String, Boolean> consumiveis) {
         exigirStock();
         Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
         encomenda.validarValores();
         Fornecedor fornecedor = criarFornecedor(encomenda.fornecedor());
-        List<MovimentoStock> entradas = criarEntradas(encomenda.linhas(), chavesPorNome(conversoes));
+        List<MovimentoStock> entradas = criarEntradas(encomenda.linhas(), chavesPorNome(conversoes),
+                chavesPorNome(consumiveis));
         try {
             stockDAO.registarEntrada(fornecedor, encomenda, entradas);
         } catch (DAOException e) {
             throw new AcessoDadosException(e.getMessage(), e);
         }
         return entradas.size();
+    }
+
+    /**
+     * Os produtos de uma encomenda que ainda não existem em stock e vão ser criados quando ela der entrada
+     * (S8-05), para quem aprova indicar se cada um é consumível.
+     *
+     * @param encomenda encomenda lida de um ficheiro válido
+     * @return as descrições dos produtos novos, pela ordem do ficheiro e sem repetições
+     * @throws SecurityException    se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException se não for possível ler o stock
+     */
+    public List<String> consultarProdutosNovos(EncomendaFornecedor encomenda) {
+        exigirStock();
+        Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
+        Map<String, Artigo> emStock = artigosEmStock();
+        Map<String, String> novos = new LinkedHashMap<>();
+        for (LinhaEncomenda linha : encomenda.linhas()) {
+            String chave = chave(linha.descricao());
+            if (!emStock.containsKey(chave)) {
+                novos.putIfAbsent(chave, linha.descricao().trim());
+            }
+        }
+        return List.copyOf(novos.values());
     }
 
     /**
@@ -236,7 +282,8 @@ public class GestaoStockController {
      * Uma entrada por linha, já na unidade principal do produto (S7-02). A conversão de caixas vem do
      * ficheiro, das conversões definidas agora ou da que o produto já tem (ver {@link ConversaoUnidades}).
      */
-    private List<MovimentoStock> criarEntradas(List<LinhaEncomenda> linhas, Map<String, Integer> conversoes) {
+    private List<MovimentoStock> criarEntradas(List<LinhaEncomenda> linhas, Map<String, Integer> conversoes,
+                                               Map<String, Boolean> consumiveis) {
         Map<String, Artigo> emStock = artigosEmStock();
         Map<String, String> unidades = new HashMap<>();
         emStock.forEach((chave, artigo) -> unidades.put(chave, artigo.getUnidade()));
@@ -258,6 +305,7 @@ public class GestaoStockController {
             limitar(unidade, MAX_UNIDADE, prefixo + "a unidade");
             exigirMesmaUnidade(unidades, chave, unidade, prefixo + "'" + nome.trim() + "'");
             Artigo pedido = new Artigo(0, nome, unidade, 0);
+            pedido.setConsumivel(existente == null && Boolean.TRUE.equals(consumiveis.get(chave)));   // S8-05
             if (conversao != null) {
                 pedido.definirConversaoCaixa(conversao);
             }
@@ -290,11 +338,11 @@ public class GestaoStockController {
         return artigos;
     }
 
-    /** As conversões definidas pelo utilizador, com os nomes na mesma forma que {@link #chave(String)}. */
-    private static Map<String, Integer> chavesPorNome(Map<String, Integer> conversoes) {
-        Map<String, Integer> porChave = new HashMap<>();
-        if (conversoes != null) {
-            conversoes.forEach((nome, valor) -> porChave.put(chave(nome), valor));
+    /** As indicações do utilizador (conversões, consumíveis), com os nomes na mesma forma que {@link #chave(String)}. */
+    private static <V> Map<String, V> chavesPorNome(Map<String, V> indicacoes) {
+        Map<String, V> porChave = new HashMap<>();
+        if (indicacoes != null) {
+            indicacoes.forEach((nome, valor) -> porChave.put(chave(nome), valor));
         }
         return porChave;
     }

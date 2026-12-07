@@ -30,7 +30,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Testes de persistência na <b>mesma base de dados da aplicação</b> (S7-04), sem a estragar.
+ * Testes de persistência no SQL Server <b>da aplicação</b> (S7-04), sem a estragar. <b>Só é usado se for pedido</b>
+ * com {@code -Dh4y.bd=sqlserver} (S8-06): por omissão os testes correm no H2 isolado de {@link BaseDadosH2}, para
+ * nunca tocarem na base de dados de produção. Serve para confirmar que o H2 se comporta como o servidor real.
  * <p>
  * Como funciona:
  * <ol>

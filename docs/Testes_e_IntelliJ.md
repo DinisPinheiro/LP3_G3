@@ -1,26 +1,29 @@
-# Testes de persistência e IntelliJ (S7-04)
+# Testes de persistência e IntelliJ (S7-04, S8-06)
 
 ## Como funcionam
-- Os testes de `src/test/java/.../DAO` (`*DAOSQLTest` e `CheckInCheckOutPersistenciaTest`) correm na **mesma base de dados
-  da aplicação** (SQL Server do ISEP, lida de `db.properties`), como pediu o professor.
-- **Nada fica gravado.** Cada teste abre uma ligação e uma transação, que **nunca é confirmada**: no fim faz-se
-  *rollback* e os dados reais ficam exatamente como estavam (`BaseDadosSqlServer`). Dentro da transação o teste começa
-  com as tabelas vazias e os dados de referência de `src/test/resources/db/esquema_teste.sql` (locais, acessos, vistas).
-- Os DAO usados são os da aplicação; as transações deles (commit/rollback) funcionam normalmente dentro do teste.
+- Os testes de `src/test/java/.../DAO` (`*DAOSQLTest`, `StockEncomendaDAOSQLTest` e `CheckInCheckOutPersistenciaTest`)
+  correm numa **base de dados de teste isolada da de produção**: um H2 em memória, criado de raiz para cada teste pelo
+  **script SQL** `src/test/resources/db/esquema_teste.sql` (mesmas tabelas, chaves e restrições dos scripts de `DATABASE/`,
+  mais os dados de referência: locais do hotel, acessos por perfil e valores das vistas) e apagado no fim.
+- **Não precisam de rede, de `db.properties` nem de credenciais**, por isso correm da mesma maneira (e passam) no Maven e no
+  IntelliJ de todos os elementos, e nunca tocam nos dados reais do SQL Server do ISEP. Cada teste começa com a base vazia,
+  por isso não dependem uns dos outros nem da ordem.
+- Os DAO usados são os da aplicação (`ClienteDAOSQL`, `QuartoDAOSQL`, ...), com as suas transações (commit/rollback).
 - Cada entidade tem testes de **inserir, obter, atualizar, listar e eliminar** (comparando o objeto guardado com o lido),
-  mais os erros (NIF repetido, chave estrangeira). `CheckInCheckOutPersistenciaTest` cobre o check-in e o check-out.
-- Enquanto um teste corre, as tabelas ficam bloqueadas para os outros (milissegundos por teste): **não correr os testes
-  ao mesmo tempo que alguém usa a aplicação**.
-- Escolha da base de dados: `-Dh4y.bd=sqlserver` (sempre SQL Server), `-Dh4y.bd=h2` (H2 em memória, sem rede) ou, por
-  omissão, **automático** (SQL Server se `db.properties` estiver preenchido e o servidor responder; senão H2, com aviso).
-- O H2 usa o `esquema_teste.sql`; quando se acrescenta uma tabela/coluna nos scripts de `DATABASE/`, acrescentar também lá
-  (o SQL Server real só precisa dos scripts, mas o `esquema_teste.sql` diz quais tabelas se esvaziam e que dados de
-  referência se repõem).
+  mais os erros (NIF repetido, chave estrangeira, registo inexistente). Onde o DAO só tem parte destas operações, os testes
+  cobrem as que existem: stock (entradas, saídas, histórico, consumível), encomendas e linhas, conversão de caixas, importações,
+  passagens e acessos, XSD, configuração por tipo de quarto e suplementos das vistas. `CheckInCheckOutPersistenciaTest` cobre o
+  check-in e o check-out.
+- Os testes unitários que já existiam (model, controllers com DAO em memória, utils) mantêm-se como estavam.
+- Quando se acrescenta uma tabela/coluna nos scripts de `DATABASE/`, acrescentar também em `esquema_teste.sql` (está em SQL do
+  H2, modo SQL Server), senão os testes não a veem.
 
 ## Correr
-- Maven: `mvn clean test`. Só SQL Server: `mvn test -Dh4y.bd=sqlserver`. Primeira vez: experimentar um só teste, por exemplo
-  `mvn test -Dh4y.bd=sqlserver -Dtest=ClienteDAOSQLTest`, e confirmar que os dados continuam iguais.
+- Maven: `mvn clean test` (todos) ou `mvn test -Dtest=ClienteDAOSQLTest` (um só).
 - IntelliJ: botão direito em `src/test/java` → *Run 'All Tests'*.
+- **Opcional, só para confirmar que o H2 se comporta como o servidor:** `mvn test -Dh4y.bd=sqlserver` corre os mesmos
+  testes no SQL Server de `db.properties`, dentro de uma transação que **nunca é gravada** (rollback no fim). Enquanto corre,
+  as tabelas ficam bloqueadas para os outros: não usar ao mesmo tempo que alguém usa a aplicação. Não é o modo normal.
 
 ## Se o IntelliJ der erro de módulo ou de JDK
 Causas conhecidas neste projeto e correção (por esta ordem):

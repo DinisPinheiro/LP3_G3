@@ -14,18 +14,25 @@ import com.hotel4you.hotel4you.Utils.Utils;
 import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Insets;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.layout.GridPane;
 
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -192,18 +199,40 @@ public class AprovacaoImportacoesViewController {
         if (selecionada == null) {
             return;
         }
-        aprovar(selecionada, new HashMap<>());
+        // S8-05: os produtos que vão ser criados precisam de indicação de consumível; lê-se primeiro quais são.
+        SegundoPlano.executar("Produtos novos do ficheiro", () -> controller.consultarProdutosNovos(selecionada.getId()),
+                novos -> {
+                    Map<String, Boolean> consumiveis = new HashMap<>();
+                    if (!novos.isEmpty()) {
+                        Optional<Map<String, Boolean>> indicados = pedirConsumiveis(novos);
+                        if (indicados.isEmpty()) {
+                            mostrar("Aprovação cancelada: o ficheiro continua pendente.", COR_NEUTRA);
+                            return;
+                        }
+                        consumiveis.putAll(indicados.get());
+                    }
+                    aprovar(selecionada, new HashMap<>(), consumiveis);
+                },
+                erro -> {
+                    if (erro instanceof XmlInvalidoException invalido) {
+                        mostrarErros(invalido);
+                    } else {
+                        mostrar(erro.getMessage(), COR_ERRO);
+                    }
+                });
     }
 
     /**
      * Tenta aprovar em segundo plano. Se faltar a conversão de caixas de um produto, pergunta-a e tenta
      * de novo com a resposta (S7-02).
      */
-    private void aprovar(ImportacaoFornecedor selecionada, Map<String, Integer> conversoes) {
+    private void aprovar(ImportacaoFornecedor selecionada, Map<String, Integer> conversoes,
+                         Map<String, Boolean> consumiveis) {
         Map<String, Integer> copia = Map.copyOf(conversoes);
+        Map<String, Boolean> indicados = Map.copyOf(consumiveis);
         SegundoPlano.gravar(labelMensagem, "Aprovar ficheiro do fornecedor",
                 () -> {
-                    controller.aprovar(selecionada.getId(), copia);
+                    controller.aprovar(selecionada.getId(), copia, indicados);
                     return null;
                 },
                 semResultado -> atualizar(() -> mostrar("Ficheiro aprovado: o material da encomenda "
@@ -218,13 +247,61 @@ public class AprovacaoImportacoesViewController {
                             return;
                         }
                         conversoes.put(falta.getProduto(), conversao.get());
-                        aprovar(selecionada, conversoes);
+                        aprovar(selecionada, conversoes, consumiveis);
                     } else if (erro instanceof XmlInvalidoException invalido) {
                         mostrarErros(invalido);
                     } else {
                         mostrar(erro.getMessage(), COR_ERRO);
                     }
                 });
+    }
+
+    /**
+     * Pergunta, para cada produto novo, se é consumível (S8-05). É preciso escolher "Sim" ou "Não" em todos:
+     * não há resposta por omissão, para a indicação nunca ficar por fazer.
+     *
+     * @param produtos descrições dos produtos que vão ser criados
+     * @return a resposta de cada produto, ou vazio se o utilizador cancelar
+     */
+    private Optional<Map<String, Boolean>> pedirConsumiveis(List<String> produtos) {
+        Dialog<ButtonType> dialogo = new Dialog<>();
+        dialogo.setTitle("Produtos novos");
+        dialogo.setHeaderText("Estes produtos vão ser criados em stock. Indique se cada um é consumível "
+                + "(gasta-se com o uso, como champô ou sabonete: no check-out sai do stock).");
+        dialogo.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        GridPane grelha = new GridPane();
+        grelha.setHgap(12);
+        grelha.setVgap(8);
+        grelha.setPadding(new Insets(12, 8, 4, 8));
+        Map<String, ComboBox<String>> escolhas = new LinkedHashMap<>();
+        for (int i = 0; i < produtos.size(); i++) {
+            ComboBox<String> escolha = new ComboBox<>(FXCollections.observableArrayList("Sim", "Não"));
+            escolha.setPromptText("Consumível?");
+            escolhas.put(produtos.get(i), escolha);
+            grelha.add(new Label(produtos.get(i)), 0, i);
+            grelha.add(escolha, 1, i);
+        }
+        Label aviso = new Label();
+        aviso.setStyle(COR_ERRO);
+        grelha.add(aviso, 0, produtos.size(), 2, 1);
+        dialogo.getDialogPane().setContent(grelha);
+
+        // Não deixa fechar com OK enquanto houver produtos por indicar.
+        dialogo.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(ActionEvent.ACTION, evento -> {
+            if (escolhas.values().stream().anyMatch(escolha -> escolha.getValue() == null)) {
+                aviso.setText("Indique se cada produto é consumível (Sim ou Não).");
+                evento.consume();
+            }
+        });
+
+        Optional<ButtonType> resposta = dialogo.showAndWait();
+        if (resposta.isEmpty() || resposta.get() != ButtonType.OK) {
+            return Optional.empty();
+        }
+        Map<String, Boolean> consumiveis = new HashMap<>();
+        escolhas.forEach((produto, escolha) -> consumiveis.put(produto, "Sim".equals(escolha.getValue())));
+        return Optional.of(consumiveis);
     }
 
     /**
