@@ -106,6 +106,9 @@ public class Servico {
             throw new IllegalArgumentException("O tipo (serviço ou extra) é obrigatório.");
         }
         this.tipo = tipo;
+        if (tipo == TipoServico.EXTRA) {
+            desligarLocal();
+        }
     }
 
     /**
@@ -253,6 +256,10 @@ public class Servico {
      * @throws IllegalArgumentException se o local for nulo ou for o quarto
      */
     public void ligarLocal(LocalHotel local) {
+        if (tipo == TipoServico.EXTRA) {
+            desligarLocal();
+            return;
+        }
         if (local == null) {
             throw new IllegalArgumentException("Escolha o local do serviço.");
         }

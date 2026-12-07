@@ -65,21 +65,10 @@
             <Label text="Qtd. por unidade" GridPane.rowIndex="8" GridPane.columnIndex="0"/>
             <TextField fx:id="campoQuantidadeProduto" promptText="ex.: 1" maxWidth="Infinity"
                        GridPane.rowIndex="8" GridPane.columnIndex="1"/>
-            <Label text="Local (picagem)" GridPane.rowIndex="9" GridPane.columnIndex="0"/>
-            <HBox spacing="6" GridPane.rowIndex="9" GridPane.columnIndex="1">
-                <ComboBox fx:id="campoLocal" promptText="ex.: Campo de padel (opcional)" maxWidth="Infinity"
-                          HBox.hgrow="ALWAYS"/>
-                <Button text="Sem local" onAction="#onSemLocal"/>
-            </HBox>
-            <Label text="Picagem" GridPane.rowIndex="10" GridPane.columnIndex="0"/>
-            <HBox spacing="6" GridPane.rowIndex="10" GridPane.columnIndex="1">
-                <CheckBox fx:id="campoCriarLocal" text="Aparece na picagem de cartões"/>
-                <ComboBox fx:id="campoPisoLocal" promptText="Piso" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
-            </HBox>
         </GridPane>
         <Label text="O produto do stock dá baixa no check-in da reserva." wrapText="true"
                style="-fx-text-fill: #666666;"/>
-        <Label text="Para o serviço aparecer na picagem de cartões, escolha um local existente ou marque &quot;Aparece na picagem de cartões&quot; (cria um local com o nome do serviço). O cartão só abre esse local se o serviço estiver incluído na reserva."
+        <Label text="Os serviços ficam automaticamente na picagem de cartões, com um local com o nome do serviço (os extras não). O cartão só abre esse local se o serviço estiver incluído na reserva."
                wrapText="true" style="-fx-text-fill: #666666;"/>
 
         <HBox spacing="8">

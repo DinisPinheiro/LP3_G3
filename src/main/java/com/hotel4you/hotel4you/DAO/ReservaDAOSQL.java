@@ -205,7 +205,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                             throw new DAOException("A reserva não existe.");
                         }
                         String estado = rs.getString("Estado");
-                        if (!estado.equals("CHECK_IN")) {
+                        if (!estado.equals("PENDENTE") && !estado.equals("CHECK_IN")) {
                             throw new DAOException("A reserva não está ativa.");
                         }
                     }
@@ -224,7 +224,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                 regravarProdutos(conn, reserva);
 
                 // 4. Atualiza o valor total da reserva.
-                String sqlTotal = "UPDATE dbo.Reserva " + "SET ValorTotal = ? " + "WHERE IdReserva = ? AND Estado = 'CHECK_IN'";
+                String sqlTotal = "UPDATE dbo.Reserva " + "SET ValorTotal = ? " + "WHERE IdReserva = ? AND Estado IN " + ESTADOS_ATIVOS;
                 try (PreparedStatement ps = conn.prepareStatement(sqlTotal)) {
                     ps.setBigDecimal(1, valorTotal(reserva));
                     ps.setInt(2, reserva.getId());

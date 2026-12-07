@@ -338,11 +338,11 @@ public class Reserva {
      * Reservas pendentes, canceladas ou com check-out
      * não podem ser editadas nesta funcionalidade.
      *
-     * @return true se a reserva estiver em CHECK_IN
+     * @return true se a reserva estiver em PENDENTE ou CHECK_IN
      */
     public boolean podeEditarServicos() {
 
-        if (estado == EstadoReserva.CHECK_IN) {
+        if (estado == EstadoReserva.PENDENTE || estado == EstadoReserva.CHECK_IN) {
             return true;
         }
 
@@ -394,7 +394,7 @@ public class Reserva {
      *
      * @param consumo serviço que será acrescentado
      * @param stock   produtos do stock (lidos agora do DAO)
-     * @throws IllegalStateException    se a reserva não tiver check-in ou o stock disponível não chegar
+     * @throws IllegalStateException    se a reserva não estiver ativa ou o stock disponível não chegar
      * @throws IllegalArgumentException se não for escolhido um serviço ou o produto já não existir em stock
      */
     public void adicionarServicoEdicao(ConsumoServico consumo, List<Artigo> stock) {
@@ -406,7 +406,7 @@ public class Reserva {
         }
         Objects.requireNonNull(stock, "O stock é obrigatório.");
         ProdutoReserva gasto = consumo.produtoDoStock();
-        if (gasto != null) {
+        if (gasto != null && estado == EstadoReserva.CHECK_IN) {
             Artigo artigo = procurarNoStock(stock, gasto.getArtigo());
             artigo.darBaixa(gasto.getQuantidade());
             juntarProduto(artigo, gasto.getQuantidade());
@@ -419,7 +419,7 @@ public class Reserva {
      *
      * @param indice posição do serviço na lista
      * @param stock  produtos do stock (lidos agora do DAO)
-     * @throws IllegalStateException    se a reserva não tiver check-in
+     * @throws IllegalStateException    se a reserva não estiver ativa
      * @throws IllegalArgumentException se a posição não existir
      */
     public void removerServicoEdicao(int indice, List<Artigo> stock) {
@@ -431,7 +431,7 @@ public class Reserva {
         }
         Objects.requireNonNull(stock, "O stock é obrigatório.");
         ProdutoReserva gasto = consumos.get(indice).produtoDoStock();
-        if (gasto != null) {
+        if (gasto != null && estado == EstadoReserva.CHECK_IN) {
             int naReserva = quantidadeNaReserva(gasto.getArtigo());
             // Se entretanto a quantidade foi reduzida na edição, só se devolve o que ainda está na reserva.
             int devolvido = Math.min(naReserva, gasto.getQuantidade());

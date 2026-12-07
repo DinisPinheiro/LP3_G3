@@ -156,10 +156,10 @@ public class EdicaoReservaViewController {
         });
 
         listaReservas.getSelectionModel().selectedItemProperty().addListener((observavel, anterior, atual) -> {
-                    if (atual != null) {
-                        mostrarReserva(atual.getId());
-                    }
-                });
+            if (atual != null) {
+                mostrarReserva(atual.getId());
+            }
+        });
 
         atualizarReservas();
     }
@@ -234,7 +234,7 @@ public class EdicaoReservaViewController {
         if (podeEditar) {
             labelMensagem.setText("Pode acrescentar ou remover serviços, alterar os produtos e alterar as datas.");
         } else if (podeEditarProdutos) {
-            labelMensagem.setText("Os serviços só se editam depois do check-in; os produtos e as datas já se podem alterar.");
+            labelMensagem.setText("Os produtos e as datas podem ser alterados.");
         } else {
             labelMensagem.setText("Esta reserva não pode ser editada.");
         }
