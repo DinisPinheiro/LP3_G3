@@ -174,7 +174,7 @@ public class EdicaoReservaController {
         reservaDAO.atualizarServicos(reserva);
     }
 
-    /** Os serviços só se editam com check-in (o erro é o mesmo com ou sem stock). */
+    /** Os serviços só se editam em reservas ativas (o erro é o mesmo com ou sem stock). */
     private static void exigirServicosEditaveis(Reserva reserva) {
         if (!reserva.podeEditarServicos()) {
             throw new IllegalStateException("Não é possível editar os serviços desta reserva.");

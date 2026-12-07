@@ -41,13 +41,17 @@ class ReservaEdicaoTest {
     }
 
     /**
-     * Reserva pendente não permite edição durante a estadia.
+     * Reserva pendente permite acrescentar e remover extras antes do check-in.
      */
     @Test
-    void reservaPendenteNaoPermiteEditar() {
+    void reservaPendentePermiteEditar() {
 
-        assertFalse(reserva.podeEditarServicos());
-        assertThrows(IllegalStateException.class, () -> reserva.adicionarServicoEdicao(criarConsumo()));
+        assertTrue(reserva.podeEditarServicos());
+        BigDecimal totalInicial = reserva.calcularTotal();
+        reserva.adicionarServicoEdicao(criarConsumo());
+        assertEquals(0, totalInicial.add(new BigDecimal("20.00")).compareTo(reserva.calcularTotal()));
+        reserva.removerServicoEdicao(0);
+        assertEquals(0, totalInicial.compareTo(reserva.calcularTotal()));
     }
 
     /**

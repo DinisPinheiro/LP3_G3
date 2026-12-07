@@ -17,8 +17,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Testes da ligação entre serviços e locais do hotel: o gestor escolhe, ao criar ou editar um serviço, o local
- * onde o cartão pode ser picado por quem tem o serviço na reserva.
+ * Testes da ligação entre serviços e locais do hotel: cada serviço fica ligado a um local da picagem de cartões
+ * (o que o gestor escolher ou, por omissão, o local com o nome do serviço), onde o cartão só entra se o serviço
+ * estiver na reserva.
  */
 class GestaoServicosLocaisTest {
 
@@ -56,12 +57,79 @@ class GestaoServicosLocaisTest {
     }
 
     @Test
-    void servicoCriadoSemLocalNaoTemLocal() {
+    void servicoCriadoSemEscolherLocalCriaSozinhoUmLocalComOSeuNome() {
         Servico spa = criarComLocal("Spa", null);
         Servico sauna = criarComLocal("Sauna", "  ");
 
-        assertFalse(spa.temLocal());
-        assertFalse(sauna.temLocal());
+        assertEquals("SPA", spa.getLocal().getCodigo());
+        assertEquals("Spa", spa.getLocal().getNome());
+        assertEquals("SAUNA", sauna.getLocal().getCodigo());
+        assertTrue(spa.getLocal().isExigeServico());
+        assertTrue(passagens.procurarLocal("SPA").isPresent());
+        assertTrue(passagens.procurarLocal("SAUNA").isPresent());
+    }
+
+    @Test
+    void extraNaoCriaLocalDePicagem() {
+        Servico cerveja = controller.criarServico(TipoServico.EXTRA, "Cerveja", "Bebidas", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0);
+
+        assertFalse(cerveja.temLocal());
+        assertTrue(passagens.procurarLocal("CERVEJA").isEmpty());
+    }
+
+    @Test
+    void criarComOMetodoSimplesTambemLigaOServicoAUmLocal() {
+        Servico golfe = controller.criarServico(TipoServico.SERVICO, "Golfe", "Desporto", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0);
+
+        assertEquals("GOLFE", golfe.getLocal().getCodigo());
+        assertEquals(1, golfe.getLocal().getPiso());
+    }
+
+    @Test
+    void servicoComONomeDeUmLocalJaExistenteUsaEsseLocal() {
+        Servico piscina = controller.criarServico(TipoServico.SERVICO, "Piscina", "", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0);
+
+        assertEquals(LocalHotel.PISCINA, piscina.getLocal().getCodigo());
+        assertEquals(1, passagens.listarLocais().stream().filter(l -> l.getCodigo().equals("PISCINA")).count());
+    }
+
+    @Test
+    void atualizarUmServicoSemLocalLigaOuCriaOLocal() {
+        // Serviço antigo, guardado sem local.
+        Servico antigo = new Servico(0, TipoServico.SERVICO, "Padel", "Desporto", "", PRECO,
+                TipoCobranca.POR_UNIDADE, true);
+        servicos.inserir(antigo);
+        assertFalse(servicos.procurarPorId(antigo.getId()).orElseThrow().temLocal());
+
+        controller.editarServico(antigo.getId(), TipoServico.SERVICO, "Padel", "Desporto", "", PRECO,
+                TipoCobranca.POR_UNIDADE, true);
+
+        assertEquals("PADEL", servicos.procurarPorId(antigo.getId()).orElseThrow().getLocal().getCodigo());
+        assertTrue(passagens.procurarLocal("PADEL").isPresent());
+    }
+
+    @Test
+    void atualizarUmServicoQueJaTemLocalMantemOLocal() {
+        Servico aluguer = criarComLocal("Aluguer do campo (hora)", "CAMPO_DE_PADEL");
+
+        controller.editarServico(aluguer.getId(), TipoServico.SERVICO, "Aluguer do campo (hora)", "Desporto", "",
+                PRECO, TipoCobranca.POR_UNIDADE, true);
+
+        assertEquals("CAMPO_DE_PADEL", servicos.procurarPorId(aluguer.getId()).orElseThrow().getLocal().getCodigo());
+    }
+
+    @Test
+    void nomeDeServicoGrandeDaUmLocalComONomeCortado() {
+        String nomeGrande = "Torneio de ténis de mesa para toda a família e amigos do hotel (edição de verão)";
+
+        Servico torneio = controller.criarServico(TipoServico.SERVICO, nomeGrande, "", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0);
+
+        assertTrue(torneio.getLocal().getNome().length() <= 60);
+        assertTrue(torneio.getLocal().getCodigo().length() <= LocalHotel.MAX_CODIGO);
     }
 
     @Test
@@ -86,7 +154,7 @@ class GestaoServicosLocaisTest {
     }
 
     @Test
-    void editarPodeLigarMudarETirarOLocal() {
+    void editarPodeLigarEMudarOLocal() {
         Servico aluguer = criarComLocal("Aluguer do campo (hora)", null);
 
         controller.editarServico(aluguer.getId(), TipoServico.SERVICO, "Aluguer do campo (hora)", "Desporto", "",
@@ -97,9 +165,11 @@ class GestaoServicosLocaisTest {
                 PRECO, TipoCobranca.POR_UNIDADE, true, null, 0, LocalHotel.PISCINA);
         assertEquals(LocalHotel.PISCINA, servicos.procurarPorId(aluguer.getId()).orElseThrow().getLocal().getCodigo());
 
+        // Sem escolher local, o serviço passa a usar o local com o seu nome (nunca fica fora da picagem).
         controller.editarServico(aluguer.getId(), TipoServico.SERVICO, "Aluguer do campo (hora)", "Desporto", "",
                 PRECO, TipoCobranca.POR_UNIDADE, true, null, 0, null);
-        assertNull(servicos.procurarPorId(aluguer.getId()).orElseThrow().getLocal());
+        assertEquals("ALUGUER_DO_CAMPO_HORA",
+                servicos.procurarPorId(aluguer.getId()).orElseThrow().getLocal().getCodigo());
     }
 
     @Test

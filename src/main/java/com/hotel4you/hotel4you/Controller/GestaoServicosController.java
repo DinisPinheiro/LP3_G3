@@ -30,9 +30,11 @@ import java.util.Objects;
  * S7-01: o gestor pode ligar um serviço a um produto do stock (ex.: o extra "Água 50cl" gasta 1 garrafa
  * de água). Nas reservas, esse produto dá baixa no stock no check-in.
  * <p>
- * O gestor pode ainda ligar um serviço a um local do hotel (ex.: o campo de padel, criado em
- * {@link GestaoLocaisController}). Quem tiver o serviço na reserva pode picar o cartão nesse local
- * ({@link com.hotel4you.hotel4you.Model.PoliticaAcesso}) e as picagens ficam registadas nele.
+ * Cada <b>serviço</b> (não os extras) fica sempre ligado a um local da picagem de cartões, sem o gestor fazer nada:
+ * ao criar ou atualizar um serviço, se ainda não tiver local, usa-se o local que já existir com o nome do serviço
+ * ou cria-se um novo com esse nome. Quem tiver o serviço na reserva pode picar o cartão nesse local
+ * ({@link com.hotel4you.hotel4you.Model.PoliticaAcesso}) e as picagens ficam registadas nele. Os locais também
+ * se configuram em {@link GestaoLocaisController}.
  */
 public class GestaoServicosController {
 
@@ -40,6 +42,8 @@ public class GestaoServicosController {
     private static final int MAX_NOME = 80;
     private static final int MAX_CATEGORIA = 40;
     private static final int MAX_NOME_LOCAL = 60;
+    /** Piso do local que se cria sozinho para um serviço (o gestor pode mudá-lo em Configurar locais). */
+    private static final int PISO_LOCAL_AUTOMATICO = 1;
     private static final int MAX_DESCRICAO = 200;
     private static final BigDecimal PRECO_MAXIMO = new BigDecimal("99999999.99");
 
@@ -157,7 +161,8 @@ public class GestaoServicosController {
      * Igual a {@link #criarServico(TipoServico, String, String, String, BigDecimal, TipoCobranca, Integer, int)},
      * com o local do hotel a que o serviço dá acesso na picagem de cartões.
      *
-     * @param codigoLocal código do local ligado ao serviço (ex.: {@code CAMPO_DE_PADEL}), ou {@code null} se não tiver
+     * @param codigoLocal código do local ligado ao serviço (ex.: {@code CAMPO_DE_PADEL}); se for {@code null}, um
+     *                    serviço usa o local com o seu nome (que se cria se ainda não existir)
      * @throws IllegalArgumentException também se o local não existir ou for o quarto
      */
     public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
@@ -173,7 +178,7 @@ public class GestaoServicosController {
      * {@code pisoLocalNovo}, cria-se (ou reaproveita-se) um local com o nome do serviço, que passa a aparecer na
      * janela de picagem de cartões e só abre a quem tiver o serviço na reserva.
      *
-     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para não criar um local
+     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para o piso por omissão
      * @throws IllegalArgumentException também se o piso ou o nome do serviço não servirem para um local
      */
     public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
@@ -185,6 +190,7 @@ public class GestaoServicosController {
         Servico servico = new Servico(0, tipo, nome, categoria, descricao, preco, cobranca, true);
         ligarProduto(servico, idProduto, quantidadeProduto);
         ligarOuCriarLocal(servico, nome, codigoLocal, pisoLocalNovo);
+        garantirLocalDoServico(servico);
         return servicoDAO.inserir(servico);
     }
 
@@ -230,7 +236,8 @@ public class GestaoServicosController {
      * com o local do hotel a que o serviço dá acesso na picagem de cartões. Mudar o local só se aplica às picagens
      * seguintes; as passagens já registadas mantêm o local onde foram feitas.
      *
-     * @param codigoLocal código do local ligado ao serviço, ou {@code null} para deixar de ter local
+     * @param codigoLocal código do local ligado ao serviço; se for {@code null}, um serviço usa o local com o seu
+     *                    nome (que se cria se ainda não existir)
      * @throws IllegalArgumentException também se o local não existir ou for o quarto
      */
     public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
@@ -245,7 +252,7 @@ public class GestaoServicosController {
      * mas, se não houver {@code codigoLocal} e for indicado {@code pisoLocalNovo}, cria (ou reaproveita) um local
      * com o nome do serviço e liga-o ao serviço.
      *
-     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para não criar um local
+     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para o piso por omissão
      */
     public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo,
@@ -266,17 +273,18 @@ public class GestaoServicosController {
         if (mudaProduto) {
             ligarProduto(servico, idProduto, quantidadeProduto);
         }
+        servico.setTipo(tipo);
         if (mudaLocal) {
             ligarOuCriarLocal(servico, nome, codigoLocal, pisoLocalNovo);
         }
 
-        servico.setTipo(tipo);
         servico.setNome(nome);
         servico.setCategoria(categoria);
         servico.setDescricao(descricao);
         servico.setValor(preco);
         servico.setCobranca(cobranca);
         servico.setAtivo(ativo);
+        garantirLocalDoServico(servico);
         servicoDAO.atualizar(servico);
     }
 
@@ -336,6 +344,10 @@ public class GestaoServicosController {
      * local com o nome do serviço (ou reaproveita o que já tiver esse código); senão desliga o serviço de locais.
      */
     private void ligarOuCriarLocal(Servico servico, String nomeServico, String codigoLocal, Integer pisoLocalNovo) {
+        if (servico.getTipo() == TipoServico.EXTRA) {
+            servico.desligarLocal();
+            return;
+        }
         boolean semLocalEscolhido = codigoLocal == null || codigoLocal.isBlank();
         if (!semLocalEscolhido || pisoLocalNovo == null) {
             ligarLocal(servico, codigoLocal);
@@ -359,6 +371,33 @@ public class GestaoServicosController {
         LocalHotel local = passagemDAO.procurarLocal(codigo).orElseGet(() -> passagemDAO.inserirLocal(
                 new LocalHotel(0, codigo, nomeServico.trim(), pisoLocalNovo, true)));
         servico.ligarLocal(local);   // recusa o quarto
+    }
+
+    /**
+     * Um serviço (não um extra) sem local passa a ter um: o que já existir com o nome do serviço ou, se não
+     * houver, um novo com esse nome, que aparece logo na picagem de cartões. Não faz nada se os locais não forem
+     * usados ou se o nome não der um código válido.
+     */
+    private void garantirLocalDoServico(Servico servico) {
+        if (servico.getTipo() == TipoServico.EXTRA) {
+            servico.desligarLocal();
+            return;
+        }
+        if (passagemDAO == null || servico.temLocal()) {
+            return;
+        }
+        String codigo = LocalHotel.gerarCodigo(servico.getNome());
+        if (codigo.isEmpty()) {
+            return;
+        }
+        String nomeLocal = servico.getNome().trim();
+        if (nomeLocal.length() > MAX_NOME_LOCAL) {
+            nomeLocal = nomeLocal.substring(0, MAX_NOME_LOCAL).trim();
+        }
+        String nome = nomeLocal;
+        LocalHotel local = passagemDAO.procurarLocal(codigo).orElseGet(() -> passagemDAO.inserirLocal(
+                new LocalHotel(0, codigo, nome, PISO_LOCAL_AUTOMATICO, true)));
+        servico.ligarLocal(local);
     }
 
     /** Liga o serviço ao local escolhido (lido agora da base de dados) ou desliga-o se não houver local. */
