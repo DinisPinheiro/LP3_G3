@@ -157,7 +157,7 @@ public class GestaoServicosViewController {
                             idProduto, quantidade, codigoLocal),
                     criado -> atualizarLista(() -> {
                         selecionarPorId(criado.getId());
-                        mostrar("'" + criado.getNome() + "' criado.", COR_SUCESSO);
+                        mostrar("Serviço '" + criado.getNome() + "' criado e guardado: já aparece na lista.", COR_SUCESSO);
                     }),
                     this::mostrarErroAoGuardar);
         } else {

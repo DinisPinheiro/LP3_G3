@@ -43,7 +43,7 @@ public class StockDAOSQL implements StockDAO {
     private static final String SQL_ARTIGO_POR_NOME =
             "SELECT IdArtigo, Nome, Unidade, QuantidadeAtual FROM dbo.Artigo WHERE Nome = ?";
     private static final String SQL_INSERIR_ARTIGO =
-            "INSERT INTO dbo.Artigo (Nome, Unidade, QuantidadeAtual, IdFornecedor) VALUES (?, ?, 0, ?)";
+            "INSERT INTO dbo.Artigo (Nome, Unidade, QuantidadeAtual, IdFornecedor, Consumivel) VALUES (?, ?, 0, ?, ?)";
     /** S7-02: conversão de caixa para unidades (vinda do ficheiro ou definida pelo utilizador). */
     private static final String SQL_ATUALIZAR_CONVERSAO =
             "UPDATE dbo.Artigo SET UnidadesPorCaixa = ? WHERE IdArtigo = ?";
@@ -349,8 +349,10 @@ public class StockDAOSQL implements StockDAO {
                 ps.setString(1, pedido.getNome());
                 ps.setString(2, pedido.getUnidade());
                 ps.setInt(3, fornecedor.getId());
+                ps.setBoolean(4, pedido.isConsumivel());   // S8-05: indicado na criação do produto
             });
             guardado = new Artigo(id, pedido.getNome(), pedido.getUnidade(), 0);
+            guardado.setConsumivel(pedido.isConsumivel());
         }
         guardado.aplicar(entrada);
         final Artigo atualizado = guardado;

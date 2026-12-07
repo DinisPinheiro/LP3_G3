@@ -50,6 +50,7 @@ public class StockDAOMemoria implements StockDAO {
             if (artigo == null) {
                 Artigo pedido = entrada.getArtigo();
                 artigo = new Artigo(idArtigo++, pedido.getNome(), pedido.getUnidade(), 0);
+                artigo.setConsumivel(pedido.isConsumivel());   // S8-05: só na criação do produto
                 copia.put(chave, artigo);
             }
             artigo.aplicar(entrada);
