@@ -34,10 +34,11 @@ public enum OpcaoMenu {
     SERVICOS_E_EXTRAS("Serviços e extras", RECECIONISTA, GESTOR),
     GERIR_STOCK("Gerir stock", RECECIONISTA, GESTOR),
     APROVAR_ENTREGAS("Aprovar entregas dos fornecedores", RECECIONISTA, GESTOR),
+    REGISTAR_SUGESTAO_QUEIXA("Registar sugestão ou queixa", RECECIONISTA, GESTOR),
 
     // Só gestor
     GERIR_FUNCIONARIOS("Gerir funcionários", GESTOR),
-    SUGESTOES_QUEIXAS("Sugestões e queixas", GESTOR),
+    SUGESTOES_QUEIXAS("Consultar e tratar sugestões e queixas", GESTOR),
     APAGAR_RESERVAS("Apagar reservas", GESTOR),
     LISTAGEM_POR_CARTAO("Locais por onde passou um cartão", GESTOR),
     LISTAGEM_POR_QUARTO("Passagens de cartões num quarto", GESTOR),

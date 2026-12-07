@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!--
+    S8-02: o gestor consulta as sugestões e queixas, filtra por tipo e estado,
+    coloca-as em análise e marca-as como tratadas.
+-->
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx"
+      xmlns:fx="http://javafx.com/fxml"
+      fx:controller="com.hotel4you.hotel4you.View.ConsultaSugestoesViewController"
+      spacing="10">
+    <padding>
+        <Insets top="16" right="16" bottom="16" left="16"/>
+    </padding>
+
+    <Label text="Sugestões e queixas dos clientes" style="-fx-font-size: 18px; -fx-font-weight: bold;"/>
+
+    <HBox spacing="10">
+        <Label text="Tipo:" minWidth="40"/>
+        <ComboBox fx:id="filtroTipo" prefWidth="150"/>
+        <Label text="Estado:" minWidth="50"/>
+        <ComboBox fx:id="filtroEstado" prefWidth="150"/>
+        <Button text="Atualizar" onAction="#onAtualizar"/>
+    </HBox>
+
+    <TableView fx:id="tabela" prefHeight="300" VBox.vgrow="ALWAYS">
+        <columns>
+            <TableColumn fx:id="colunaData" text="Data" prefWidth="120"/>
+            <TableColumn fx:id="colunaTipo" text="Tipo" prefWidth="80"/>
+            <TableColumn fx:id="colunaEstado" text="Estado" prefWidth="90"/>
+            <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="150"/>
+            <TableColumn fx:id="colunaReserva" text="Reserva" prefWidth="70"/>
+            <TableColumn fx:id="colunaDescricao" text="Descrição" prefWidth="300"/>
+        </columns>
+    </TableView>
+
+    <TextArea fx:id="campoDetalhe" editable="false" wrapText="true" prefRowCount="4"/>
+
+    <HBox spacing="8">
+        <Button fx:id="botaoEmAnalise" text="Colocar em análise" onAction="#onEmAnalise" disable="true"/>
+        <Button fx:id="botaoTratada" text="Marcar como tratada" onAction="#onTratada" disable="true"/>
+    </HBox>
+    <Label fx:id="labelMensagem" wrapText="true"/>
+    <Button text="Voltar ao menu" onAction="#onVoltar"/>
+</VBox>

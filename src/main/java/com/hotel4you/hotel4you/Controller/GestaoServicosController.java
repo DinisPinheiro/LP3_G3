@@ -9,6 +9,7 @@ import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Model.enums.TipoCobranca;
 import com.hotel4you.hotel4you.Model.enums.TipoServico;
+import com.hotel4you.hotel4you.Utils.Constantes;
 import com.hotel4you.hotel4you.Utils.Utils;
 
 import java.math.BigDecimal;
@@ -38,6 +39,7 @@ public class GestaoServicosController {
     /** Tamanhos máximos das colunas de {@code dbo.Servico} e valor máximo de DECIMAL(10,2). */
     private static final int MAX_NOME = 80;
     private static final int MAX_CATEGORIA = 40;
+    private static final int MAX_NOME_LOCAL = 60;
     private static final int MAX_DESCRICAO = 200;
     private static final BigDecimal PRECO_MAXIMO = new BigDecimal("99999999.99");
 
@@ -161,12 +163,28 @@ public class GestaoServicosController {
     public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
                                 BigDecimal valor, TipoCobranca cobranca, Integer idProduto, int quantidadeProduto,
                                 String codigoLocal) {
+        return criarServico(tipo, nome, categoria, descricao, valor, cobranca, idProduto, quantidadeProduto,
+                codigoLocal, null);
+    }
+
+    /**
+     * Igual a {@link #criarServico(TipoServico, String, String, String, BigDecimal, TipoCobranca, Integer, int, String)},
+     * mas o serviço pode criar o seu próprio local: se não houver {@code codigoLocal} e for indicado
+     * {@code pisoLocalNovo}, cria-se (ou reaproveita-se) um local com o nome do serviço, que passa a aparecer na
+     * janela de picagem de cartões e só abre a quem tiver o serviço na reserva.
+     *
+     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para não criar um local
+     * @throws IllegalArgumentException também se o piso ou o nome do serviço não servirem para um local
+     */
+    public Servico criarServico(TipoServico tipo, String nome, String categoria, String descricao,
+                                BigDecimal valor, TipoCobranca cobranca, Integer idProduto, int quantidadeProduto,
+                                String codigoLocal, Integer pisoLocalNovo) {
         exigirGestor();
         BigDecimal preco = validar(tipo, nome, categoria, descricao, valor, cobranca);
         exigirNomeLivre(nome, 0);
         Servico servico = new Servico(0, tipo, nome, categoria, descricao, preco, cobranca, true);
         ligarProduto(servico, idProduto, quantidadeProduto);
-        ligarLocal(servico, codigoLocal);
+        ligarOuCriarLocal(servico, nome, codigoLocal, pisoLocalNovo);
         return servicoDAO.inserir(servico);
     }
 
@@ -188,7 +206,7 @@ public class GestaoServicosController {
      */
     public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo) {
-        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, false, null, 0, false, null);
+        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, false, null, 0, false, null, null);
     }
 
     /**
@@ -204,7 +222,7 @@ public class GestaoServicosController {
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo,
                               Integer idProduto, int quantidadeProduto) {
         editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto,
-                false, null);
+                false, null, null);
     }
 
     /**
@@ -219,13 +237,27 @@ public class GestaoServicosController {
                               BigDecimal valor, TipoCobranca cobranca, boolean ativo,
                               Integer idProduto, int quantidadeProduto, String codigoLocal) {
         editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto,
-                true, codigoLocal);
+                true, codigoLocal, null);
+    }
+
+    /**
+     * Igual a {@link #editarServico(int, TipoServico, String, String, String, BigDecimal, TipoCobranca, boolean, Integer, int, String)},
+     * mas, se não houver {@code codigoLocal} e for indicado {@code pisoLocalNovo}, cria (ou reaproveita) um local
+     * com o nome do serviço e liga-o ao serviço.
+     *
+     * @param pisoLocalNovo piso do local novo (-1 a 3), ou {@code null} para não criar um local
+     */
+    public void editarServico(int id, TipoServico tipo, String nome, String categoria, String descricao,
+                              BigDecimal valor, TipoCobranca cobranca, boolean ativo,
+                              Integer idProduto, int quantidadeProduto, String codigoLocal, Integer pisoLocalNovo) {
+        editar(id, tipo, nome, categoria, descricao, valor, cobranca, ativo, true, idProduto, quantidadeProduto,
+                true, codigoLocal, pisoLocalNovo);
     }
 
     private void editar(int id, TipoServico tipo, String nome, String categoria, String descricao,
                         BigDecimal valor, TipoCobranca cobranca, boolean ativo,
                         boolean mudaProduto, Integer idProduto, int quantidadeProduto,
-                        boolean mudaLocal, String codigoLocal) {
+                        boolean mudaLocal, String codigoLocal, Integer pisoLocalNovo) {
         exigirGestor();
         Servico servico = servicoDAO.procurarPorId(id)
                 .orElseThrow(() -> new IllegalArgumentException("O serviço ou extra selecionado não existe."));
@@ -235,7 +267,7 @@ public class GestaoServicosController {
             ligarProduto(servico, idProduto, quantidadeProduto);
         }
         if (mudaLocal) {
-            ligarLocal(servico, codigoLocal);
+            ligarOuCriarLocal(servico, nome, codigoLocal, pisoLocalNovo);
         }
 
         servico.setTipo(tipo);
@@ -297,6 +329,36 @@ public class GestaoServicosController {
                 .orElseThrow(() -> new IllegalArgumentException("Escolha um produto que exista em stock."));
         produto.exigirUnidadePrincipal();   // S7-02: a quantidade por unidade do serviço é na unidade principal
         servico.ligarProduto(produto, quantidade);
+    }
+
+    /**
+     * Liga o serviço ao local escolhido; se não houver local escolhido mas houver piso para um local novo, cria o
+     * local com o nome do serviço (ou reaproveita o que já tiver esse código); senão desliga o serviço de locais.
+     */
+    private void ligarOuCriarLocal(Servico servico, String nomeServico, String codigoLocal, Integer pisoLocalNovo) {
+        boolean semLocalEscolhido = codigoLocal == null || codigoLocal.isBlank();
+        if (!semLocalEscolhido || pisoLocalNovo == null) {
+            ligarLocal(servico, codigoLocal);
+            return;
+        }
+        if (passagemDAO == null) {
+            throw new IllegalStateException("Os locais não estão disponíveis neste ecrã.");
+        }
+        String codigo = LocalHotel.gerarCodigo(nomeServico);
+        if (codigo.isEmpty()) {
+            throw new IllegalArgumentException("O nome do serviço tem de ter letras ou números para criar o local.");
+        }
+        if (nomeServico.trim().length() > MAX_NOME_LOCAL) {
+            throw new IllegalArgumentException("O nome do serviço é demasiado grande para ser também o nome de um "
+                    + "local (máximo " + MAX_NOME_LOCAL + " caracteres). Escolha um local já existente.");
+        }
+        if (!Constantes.pisoValido(pisoLocalNovo)) {
+            throw new IllegalArgumentException("Escolha o piso do local (de " + Constantes.PISO_MIN
+                    + " a " + Constantes.PISO_MAX + ").");
+        }
+        LocalHotel local = passagemDAO.procurarLocal(codigo).orElseGet(() -> passagemDAO.inserirLocal(
+                new LocalHotel(0, codigo, nomeServico.trim(), pisoLocalNovo, true)));
+        servico.ligarLocal(local);   // recusa o quarto
     }
 
     /** Liga o serviço ao local escolhido (lido agora da base de dados) ou desliga-o se não houver local. */

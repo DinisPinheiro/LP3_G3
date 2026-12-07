@@ -25,7 +25,7 @@ public enum AreaMenu {
     FORNECEDORES("Fornecedores", "Fornecedores", ENVIAR_ENTREGA_XML, GERIR_FORNECEDORES),
     COZINHA("Cozinha e restaurante", "Cozinha e restaurante", COZINHA_RESTAURANTE),
     FUNCIONARIOS("Gerir funcionários", "Funcionários", GERIR_FUNCIONARIOS),
-    SUGESTOES("Sugestões e queixas", "Sugestões e queixas", SUGESTOES_QUEIXAS),
+    SUGESTOES("Sugestões e queixas", "Sugestões e queixas", REGISTAR_SUGESTAO_QUEIXA, SUGESTOES_QUEIXAS),
     CARTOES("Movimento de cartão", "Movimento de cartão", LISTAGEM_POR_CARTAO, LISTAGEM_POR_QUARTO, LISTAGEM_POR_LOCAL),
     QUARTOS("Configurar quartos", "Configurar quartos", CONFIGURAR_QUARTOS, CONFIGURAR_TIPOS_QUARTO, EDITAR_VISTAS);
 

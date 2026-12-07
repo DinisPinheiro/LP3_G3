@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------------------------
    Script SQL que cria, numa base de dados H2 EM MEMÓRIA, as mesmas tabelas, chaves e restrições
    que a base de dados do ISEP tem depois de corridos os scripts da pasta DATABASE/
-   (EsquemaDB_2_1 ... EsquemaDB_S7_formato_importacao).
+   (EsquemaDB_2_1 ... EsquemaDB_S8_sugestoes_queixas).
 
    - É lido por BaseDadosH2.comEsquema(...), nos testes. Nunca toca no SQL Server do ISEP.
    - Cada teste cria a sua base de dados vazia a partir deste script e apaga-a no fim.
@@ -56,8 +56,8 @@ CREATE TABLE dbo.Quarto (
                             PrecoBase                  DECIMAL(10,2)      NOT NULL,
                             Vista                      VARCHAR(20)        NOT NULL DEFAULT 'NENHUMA',
                             Ativo                      BOOLEAN            NOT NULL DEFAULT TRUE,
-                            PrecoPersonalizado         BOOLEAN            NOT NULL DEFAULT TRUE,
-                            EquipamentosPersonalizados BOOLEAN            NOT NULL DEFAULT TRUE,
+                            PrecoPersonalizado         BOOLEAN            NOT NULL DEFAULT FALSE,
+                            EquipamentosPersonalizados BOOLEAN            NOT NULL DEFAULT FALSE,
                             CONSTRAINT PK_Quarto        PRIMARY KEY (IdQuarto),
                             CONSTRAINT UQ_Quarto_Numero UNIQUE (Numero),
                             CONSTRAINT CK_Quarto_Piso   CHECK (Piso IN (2, 3)),
@@ -421,10 +421,15 @@ CREATE TABLE dbo.SugestaoReclamacao (
                                         IdCliente     INT                NULL,
                                         IdReserva     INT                NULL,
                                         IdUtilizador  INT                NOT NULL,
+                                        DataTratamento         TIMESTAMP(0)  NULL,   -- S8-02
+                                        IdUtilizadorTratamento INT           NULL,   -- S8-02
                                         CONSTRAINT PK_SugestaoReclamacao  PRIMARY KEY (IdSugestao),
                                         CONSTRAINT CK_Sugestao_Tipo       CHECK (Tipo IN ('SUGESTAO', 'RECLAMACAO')),
                                         CONSTRAINT CK_Sugestao_Estado     CHECK (Estado IN ('ABERTA', 'EM_ANALISE', 'RESOLVIDA')),
                                         CONSTRAINT FK_Sugestao_Cliente    FOREIGN KEY (IdCliente)    REFERENCES dbo.Cliente (IdCliente),
                                         CONSTRAINT FK_Sugestao_Reserva    FOREIGN KEY (IdReserva)    REFERENCES dbo.Reserva (IdReserva),
-                                        CONSTRAINT FK_Sugestao_Utilizador FOREIGN KEY (IdUtilizador) REFERENCES dbo.Utilizador (IdUtilizador)
+                                        CONSTRAINT FK_Sugestao_Utilizador FOREIGN KEY (IdUtilizador) REFERENCES dbo.Utilizador (IdUtilizador),
+                                        CONSTRAINT FK_Sugestao_Tratamento FOREIGN KEY (IdUtilizadorTratamento) REFERENCES dbo.Utilizador (IdUtilizador),
+                                        CONSTRAINT CK_Sugestao_Tratamento CHECK (Estado <> 'RESOLVIDA'
+                                            OR (DataTratamento IS NOT NULL AND IdUtilizadorTratamento IS NOT NULL))
 );

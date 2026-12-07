@@ -48,6 +48,9 @@ public class Main extends Application {
 
         StockDAO stockDAO = new StockDAOSQL();
 
+        // Sugestões e queixas dos clientes (S8-02)
+        SugestaoQueixaDAO sugestaoQueixaDAO = new SugestaoQueixaDAOSQL();
+
         FornecedorDAO fornecedorDAO = new FornecedorDAOSQL();
 
         ImportacaoDAO importacaoDAO = new ImportacaoDAOSQL();
@@ -158,6 +161,15 @@ public class Main extends Application {
                         sessao
                 );
 
+        // Sugestões e queixas dos clientes (S8-02)
+        SugestoesQueixasController sugestoesQueixasController =
+                new SugestoesQueixasController(
+                        sugestaoQueixaDAO,
+                        clienteDAO,
+                        reservaDAO,
+                        sessao
+                );
+
         // Stock
         GestaoStockController gestaoStockController =
                 new GestaoStockController(
@@ -246,6 +258,20 @@ public class Main extends Application {
 
                 return new ConfiguracaoTipoQuartoViewController(
                         gestaoQuartosController
+                );
+            }
+
+            if (tipo == RegistoSugestaoViewController.class) {
+
+                return new RegistoSugestaoViewController(
+                        sugestoesQueixasController
+                );
+            }
+
+            if (tipo == ConsultaSugestoesViewController.class) {
+
+                return new ConsultaSugestoesViewController(
+                        sugestoesQueixasController
                 );
             }
 
