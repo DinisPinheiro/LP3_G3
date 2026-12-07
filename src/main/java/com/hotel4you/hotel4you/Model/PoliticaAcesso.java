@@ -20,9 +20,11 @@ import java.util.Set;
  *       (os que o script SQL grava) estão em {@link #acessosPorOmissao()}: o gestor acede a todos; o
  *       rececionista só à receção; o cozinheiro (empresa de restauração) ao bar, à cozinha e ao
  *       restaurante; o funcionário aos quartos, ao restaurante e à cozinha; o fornecedor ao armazém;</li>
- *   <li><b>Cartão de cliente</b>: só com uma reserva em check-in. Abre o quarto da reserva e, se o
- *       serviço estiver incluído na reserva, o restaurante e a piscina; nunca a cozinha nem os pisos
- *       0 e -1 ({@link CartaoMagnetico#temAcessoAoPiso(int)}).</li>
+ *   <li><b>Cartão de cliente</b>: só com uma reserva em check-in. Abre o quarto da reserva e, nos locais que
+ *       exigem serviço ({@link LocalHotel#isExigeServico()}: restaurante, piscina e os locais que o gestor
+ *       liga a um serviço, como o campo de padel), só se a reserva tiver um serviço ligado a esse local;
+ *       nos outros locais, só os pisos que o cartão permite ({@link CartaoMagnetico#temAcessoAoPiso(int)});
+ *       nunca a cozinha.</li>
  * </ul>
  * É só lógica, sem base de dados nem ecrãs: o controller reúne os dados e esta classe decide.
  */
@@ -188,21 +190,33 @@ public final class PoliticaAcesso {
         if (LocalHotel.COZINHA.equals(local.getCodigo())) {
             return Decisao.recusar("Um cartão de cliente não permite acesso à cozinha.");
         }
+        if (local.isExigeServico()) {
+            // O serviço comprado é que dá o acesso, qualquer que seja o piso do local.
+            return servicoIncluido(reserva, local)
+                    ? Decisao.permitir()
+                    : Decisao.recusar("Este local não está incluído nos serviços da reserva.");
+        }
         if (!cartao.temAcessoAoPiso(local.getPiso())) {
             return Decisao.recusar("Um cartão de cliente não dá acesso a este local.");
-        }
-        boolean precisaDeServico = LocalHotel.RESTAURANTE.equals(local.getCodigo())
-                || LocalHotel.PISCINA.equals(local.getCodigo());
-        if (precisaDeServico && !servicoIncluido(reserva, local)) {
-            return Decisao.recusar("Este local não está incluído nos serviços da reserva.");
         }
         return Decisao.permitir();
     }
 
-    /** O restaurante e a piscina só abrem se algum serviço da reserva tiver o nome do local. */
+    /**
+     * Um local que exige serviço só abre se algum serviço da reserva estiver ligado a ele. Um serviço ligado a um
+     * local ({@link Servico#getLocal()}) só abre esse local. Nos serviços antigos, sem local ligado, vale o que
+     * sempre valeu: o nome do serviço conter o código do local (ex.: "Jantar no restaurante").
+     */
     private static boolean servicoIncluido(Reserva reserva, LocalHotel local) {
         for (ConsumoServico consumo : reserva.getConsumos()) {
-            String nome = consumo.getServico().getNome();
+            Servico servico = consumo.getServico();
+            if (servico.temLocal()) {
+                if (servico.getLocal().getCodigo().equals(local.getCodigo())) {
+                    return true;
+                }
+                continue;
+            }
+            String nome = servico.getNome();
             if (nome != null && nome.toUpperCase(Locale.ROOT).contains(local.getCodigo())) {
                 return true;
             }

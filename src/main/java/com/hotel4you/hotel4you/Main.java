@@ -105,6 +105,15 @@ public class Main extends Application {
                 new GestaoServicosController(
                         servicoDAO,
                         stockDAO,
+                        passagemDAO,
+                        sessao
+                );
+
+        // Locais do hotel onde se pica o cartão (o campo de padel, por exemplo)
+        GestaoLocaisController gestaoLocaisController =
+                new GestaoLocaisController(
+                        passagemDAO,
+                        servicoDAO,
                         sessao
                 );
 
@@ -277,6 +286,13 @@ public class Main extends Application {
 
                 return new GestaoServicosViewController(
                         gestaoServicosController
+                );
+            }
+
+            if (tipo == GestaoLocaisViewController.class) {
+
+                return new GestaoLocaisViewController(
+                        gestaoLocaisController
                 );
             }
 

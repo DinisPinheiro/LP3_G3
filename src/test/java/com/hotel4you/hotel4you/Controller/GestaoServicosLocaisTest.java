@@ -141,6 +141,57 @@ class GestaoServicosLocaisTest {
                 "", "", PRECO, TipoCobranca.POR_UNIDADE, null, 0, "CAMPO_DE_PADEL"));
     }
 
+
+    // ---------------------------------------------------------------- serviço que cria o seu local
+
+    @Test
+    void servicoPodeCriarOSeuLocalComONomeDoServico() {
+        Servico torneio = controller.criarServico(TipoServico.SERVICO, "Torneio de ténis", "Desporto", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0, null, 0);
+
+        assertEquals("TORNEIO_DE_TENIS", torneio.getLocal().getCodigo());
+        assertEquals("Torneio de ténis", torneio.getLocal().getNome());
+        assertEquals(0, torneio.getLocal().getPiso());
+        assertTrue(torneio.getLocal().isExigeServico());
+        assertTrue(passagens.procurarLocal("TORNEIO_DE_TENIS").isPresent());
+        assertEquals(10, passagens.listarLocais().size());
+    }
+
+    @Test
+    void localEscolhidoTemPrioridadeSobreCriarUmNovo() {
+        Servico aluguer = controller.criarServico(TipoServico.SERVICO, "Aluguer 2", "", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0, "CAMPO_DE_PADEL", 1);
+
+        assertEquals("CAMPO_DE_PADEL", aluguer.getLocal().getCodigo());
+        assertTrue(passagens.procurarLocal("ALUGUER_2").isEmpty());
+    }
+
+    @Test
+    void doisServicosComOMesmoNomeDeLocalReaproveitamOLocal() {
+        // O serviço "Sauna" cria o local SAUNA; um serviço desativado e recriado com o mesmo código reaproveita-o.
+        Servico sauna = controller.criarServico(TipoServico.SERVICO, "Sauna", "", "", PRECO,
+                TipoCobranca.POR_UNIDADE, null, 0, null, 1);
+        controller.editarServico(sauna.getId(), TipoServico.SERVICO, "Sauna", "", "", PRECO,
+                TipoCobranca.POR_UNIDADE, true, null, 0, null, 2);
+
+        assertEquals("SAUNA", servicos.procurarPorId(sauna.getId()).orElseThrow().getLocal().getCodigo());
+        assertEquals(1, passagens.listarLocais().stream().filter(l -> l.getCodigo().equals("SAUNA")).count());
+    }
+
+    @Test
+    void pisoDoLocalNovoTemDeSerValido() {
+        assertThrows(IllegalArgumentException.class, () -> controller.criarServico(TipoServico.SERVICO, "Sauna",
+                "", "", PRECO, TipoCobranca.POR_UNIDADE, null, 0, null, 9));
+        assertTrue(servicos.listarTodos().isEmpty());
+        assertTrue(passagens.procurarLocal("SAUNA").isEmpty());
+    }
+
+    @Test
+    void nomeDeServicoDemasiadoGrandeNaoServeParaLocalNovo() {
+        assertThrows(IllegalArgumentException.class, () -> controller.criarServico(TipoServico.SERVICO,
+                "A".repeat(70), "", "", PRECO, TipoCobranca.POR_UNIDADE, null, 0, null, 1));
+    }
+
     @Test
     void soOGestorLigaServicosAOsLocais() {
         sessao.terminar();
