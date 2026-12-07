@@ -60,8 +60,7 @@ public class ReservaDAOSQL implements ReservaDAO {
             + "cs.ValorUnitario AS ValorGuardado, cs.Cobranca AS CobrancaGuardada, "
             + ServicoDAOSQL.COLUNAS + " "
             + "FROM dbo.ConsumoServico cs JOIN dbo.Servico s ON s.IdServico = cs.IdServico"
-            + ServicoDAOSQL.JUNCAO_PRODUTO
-            + ServicoDAOSQL.JUNCAO_LOCAL + " "
+            + ServicoDAOSQL.JUNCAO_PRODUTO + " "
             + "WHERE cs.IdReserva IN (%s) ORDER BY cs.IdReserva, cs.IdConsumo";
     /** Produtos do stock de várias reservas (o {@code IN} é completado com as marcas de cada lote). */
     private static final String SQL_PRODUTOS_DAS_RESERVAS = "SELECT rp.IdReserva, rp.Quantidade, "

@@ -22,12 +22,11 @@ import java.util.Set;
 
 /**
  * {@link PassagemDAO} sobre as tabelas {@code dbo.LocalHotel} e {@code dbo.Passagem}
- * (script {@code EsquemaDB_S6_picagem_completa.sql}; a coluna {@code ExigeServico} vem de
- * {@code EsquemaDB_S8_locais_servicos.sql}). Cada operação abre uma só ligação (S6-01).
+ * (script {@code EsquemaDB_S6_picagem_completa.sql}). Cada operação abre uma só ligação (S6-01).
  */
 public class PassagemDAOSQL implements PassagemDAO {
 
-    private static final String SELECT_LOCAL = "SELECT IdLocal, Codigo, Nome, Piso, ExigeServico FROM dbo.LocalHotel ";
+    private static final String SELECT_LOCAL = "SELECT IdLocal, Codigo, Nome, Piso FROM dbo.LocalHotel ";
 
     /** Passagem com o número do cartão e (se for num quarto) o número do quarto. */
     private static final String SELECT_PASSAGEM =
@@ -74,58 +73,6 @@ public class PassagemDAOSQL implements PassagemDAO {
             return locais;
         } catch (SQLException e) {
             throw erro("Não foi possível consultar os locais do hotel.", e);
-        }
-    }
-
-    @Override
-    public LocalHotel inserirLocal(LocalHotel local) {
-        String sql = "INSERT INTO dbo.LocalHotel (Codigo, Nome, Piso, ExigeServico) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DBConnection.getConnection()) {
-            int id = SqlUtil.inserirComId(conn, sql, ps -> preencherLocal(ps, local));
-            return new LocalHotel(id, local.getCodigo(), local.getNome(), local.getPiso(), local.isExigeServico());
-        } catch (SQLException e) {
-            if (SqlUtil.violaUnicidade(e)) {
-                throw new DAOException("Já existe um local com o código '" + local.getCodigo() + "'.", e);
-            }
-            throw erro("Não foi possível guardar o local.", e);
-        }
-    }
-
-    @Override
-    public void atualizarLocal(LocalHotel local) {
-        // O código não se altera: as passagens e os acessos por perfil referem-no.
-        String sql = "UPDATE dbo.LocalHotel SET Nome = ?, Piso = ?, ExigeServico = ? WHERE Codigo = ?";
-        try (Connection conn = DBConnection.getConnection()) {
-            int linhas = SqlUtil.executar(conn, sql, ps -> {
-                ps.setString(1, local.getNome());
-                if (local.getPiso() == null) {
-                    ps.setNull(2, Types.SMALLINT);
-                } else {
-                    ps.setInt(2, local.getPiso());
-                }
-                ps.setBoolean(3, local.isExigeServico());
-                ps.setString(4, local.getCodigo());
-            });
-            if (linhas == 0) {
-                throw new DAOException("O local '" + local.getCodigo() + "' não existe.");
-            }
-        } catch (SQLException e) {
-            throw erro("Não foi possível atualizar o local.", e);
-        }
-    }
-
-    @Override
-    public void removerLocal(String codigo) {
-        try (Connection conn = DBConnection.getConnection()) {
-            int linhas = SqlUtil.executar(conn, "DELETE FROM dbo.LocalHotel WHERE Codigo = ?", ps -> ps.setString(1, codigo));
-            if (linhas == 0) {
-                throw new DAOException("O local '" + codigo + "' não existe.");
-            }
-        } catch (SQLException e) {
-            if (SqlUtil.violaChaveEstrangeira(e)) {
-                throw new DAOException("O local já tem passagens, serviços ou acessos ligados e não pode ser removido.", e);
-            }
-            throw erro("Não foi possível remover o local.", e);
         }
     }
 
@@ -202,29 +149,16 @@ public class PassagemDAOSQL implements PassagemDAO {
      */
     private static DAOException erro(String mensagem, SQLException e) {
         if (e.getErrorCode() == ERRO_TABELA_INEXISTENTE || e.getErrorCode() == ERRO_COLUNA_INEXISTENTE) {
-            return new DAOException("A base de dados ainda não tem a picagem de cartão completa nem os locais ligados "
-                    + "aos serviços. Execute os scripts DATABASE/EsquemaDB_S6_picagem_completa.sql e "
-                    + "DATABASE/EsquemaDB_S8_locais_servicos.sql na base de dados.", e);
+            return new DAOException("A base de dados ainda não tem a picagem de cartão completa. "
+                    + "Execute o script DATABASE/EsquemaDB_S6_picagem_completa.sql na base de dados.", e);
         }
         return new DAOException(mensagem, e);
-    }
-
-    private static void preencherLocal(PreparedStatement ps, LocalHotel local) throws SQLException {
-        ps.setString(1, local.getCodigo());
-        ps.setString(2, local.getNome());
-        if (local.getPiso() == null) {
-            ps.setNull(3, Types.SMALLINT);
-        } else {
-            ps.setInt(3, local.getPiso());
-        }
-        ps.setBoolean(4, local.isExigeServico());
     }
 
     private static LocalHotel mapearLocal(ResultSet rs) throws SQLException {
         int piso = rs.getInt("Piso");
         Integer pisoOuNulo = rs.wasNull() ? null : piso;
-        return new LocalHotel(rs.getInt("IdLocal"), rs.getString("Codigo"), rs.getString("Nome"), pisoOuNulo,
-                rs.getBoolean("ExigeServico"));
+        return new LocalHotel(rs.getInt("IdLocal"), rs.getString("Codigo"), rs.getString("Nome"), pisoOuNulo);
     }
 
     private static Passagem mapearPassagem(ResultSet rs) throws SQLException {

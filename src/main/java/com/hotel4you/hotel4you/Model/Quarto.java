@@ -237,6 +237,47 @@ public class Quarto {
         return mudou;
     }
 
+    /**
+     * Aplica uma configuração do tipo que o gestor acabou de mudar (S8-01).
+     * <p>
+     * Faz o mesmo que {@link #aplicarConfiguracao(ConfiguracaoTipoQuarto)} e, além disso, um produto do stock
+     * <b>novo</b> no tipo (que não estava na configuração anterior) passa a estar também nos quartos com
+     * equipamentos próprios (exceções). Assim o produto novo dá baixa no stock no check-in em todos os
+     * quartos do tipo, como os restantes. As exceções mantêm o resto do que têm: os produtos que o gestor
+     * tirou ou mudou nesse quarto não voltam.
+     *
+     * @param anterior configuração do tipo antes da mudança, ou {@code null} se o tipo ainda não tinha
+     * @param nova     configuração do tipo depois da mudança
+     * @return {@code true} se alguma coisa mudou no quarto
+     * @throws IllegalArgumentException se alguma configuração for de outro tipo de quarto
+     */
+    public boolean aplicarConfiguracao(ConfiguracaoTipoQuarto anterior, ConfiguracaoTipoQuarto nova) {
+        if (anterior != null) {
+            exigirDoMesmoTipo(anterior);
+        }
+        boolean mudou = aplicarConfiguracao(nova);
+        if (equipamentosPersonalizados) {
+            mudou |= receberProdutosNovos(anterior, nova);
+        }
+        return mudou;
+    }
+
+    /** Junta ao quarto os produtos que entraram agora na configuração do tipo e que o quarto ainda não tem. */
+    private boolean receberProdutosNovos(ConfiguracaoTipoQuarto anterior, ConfiguracaoTipoQuarto nova) {
+        boolean mudou = false;
+        for (ProdutoQuarto produto : nova.getProdutos()) {
+            int idArtigo = produto.getArtigo().getId();
+            boolean jaEraDoTipo = anterior != null && anterior.getProdutos().stream()
+                    .anyMatch(p -> p.getArtigo().getId() == idArtigo);
+            boolean quartoJaTem = produtos.stream().anyMatch(p -> p.getArtigo().getId() == idArtigo);
+            if (!jaEraDoTipo && !quartoJaTem) {
+                produtos.add(produto);
+                mudou = true;
+            }
+        }
+        return mudou;
+    }
+
     private void exigirDoMesmoTipo(ConfiguracaoTipoQuarto configuracao) {
         Objects.requireNonNull(configuracao, "A configuração do tipo é obrigatória.");
         if (configuracao.getTipo() != tipo) {

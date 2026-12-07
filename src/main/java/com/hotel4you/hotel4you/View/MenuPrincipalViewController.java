@@ -132,16 +132,6 @@ public class MenuPrincipalViewController {
                 )
         );
 
-        // Configuração dos locais do hotel onde se pica o cartão (só o gestor)
-        DESTINOS.put(
-                OpcaoMenu.CONFIGURAR_LOCAIS,
-                new Destino(
-                        "GestaoLocaisView.fxml",
-                        "Hotel4You - Locais",
-                        "Configurar locais"
-                )
-        );
-
         // Consulta de passagens por cartão
         DESTINOS.put(
                 OpcaoMenu.LISTAGEM_POR_CARTAO,
@@ -214,6 +204,24 @@ public class MenuPrincipalViewController {
                         "GestaoFuncionariosView.fxml",
                         "Hotel4You - Gestão de funcionários",
                         "Funcionários"
+                )
+        );
+
+        DESTINOS.put(
+                OpcaoMenu.REGISTAR_SUGESTAO_QUEIXA,
+                new Destino(
+                        "RegistoSugestaoView.fxml",
+                        "Hotel4You - Registar sugestão ou queixa",
+                        "Registar sugestão ou queixa"
+                )
+        );
+
+        DESTINOS.put(
+                OpcaoMenu.SUGESTOES_QUEIXAS,
+                new Destino(
+                        "ConsultaSugestoesView.fxml",
+                        "Hotel4You - Sugestões e queixas",
+                        "Sugestões e queixas"
                 )
         );
 

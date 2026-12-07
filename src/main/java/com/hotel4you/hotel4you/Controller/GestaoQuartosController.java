@@ -296,13 +296,15 @@ public class GestaoQuartosController {
 
     /**
      * Define o preço base e os equipamentos de um tipo de quarto. Os quartos desse tipo que herdam a
-     * configuração passam a ter os valores novos; os que têm exceções ficam como estão.
+     * configuração passam a ter os valores novos; os que têm exceções ficam como estão, mas recebem os
+     * produtos do stock novos no tipo, para darem baixa no check-in (S8-01; a regra está em
+     * {@link Quarto#aplicarConfiguracao(ConfiguracaoTipoQuarto, ConfiguracaoTipoQuarto)}).
      *
      * @param tipo         tipo de quarto (individual, duplo ou família)
      * @param precoBase    preço base por noite, não negativo
      * @param equipamentos equipamentos do catálogo dos quartos do tipo
      * @param produtos     produtos do stock dos quartos do tipo, com a quantidade
-     * @return o número de quartos que mudaram por herdarem a configuração
+     * @return o número de quartos que mudaram com a configuração nova
      * @throws IllegalArgumentException se algum dado for inválido ou um equipamento ou produto não existir
      * @throws SecurityException        se o utilizador não for gestor
      * @throws com.hotel4you.hotel4you.DAO.DAOException se não for possível guardar
@@ -319,11 +321,13 @@ public class GestaoQuartosController {
         BigDecimal preco = validarPreco(precoBase);
         ConfiguracaoTipoQuarto configuracao = new ConfiguracaoTipoQuarto(tipo, preco,
                 validarEquipamentos(equipamentos), validarProdutos(produtos));
+        // S8-01: a configuração anterior diz quais produtos são novos no tipo (chegam também às exceções).
+        ConfiguracaoTipoQuarto anterior = configuracaoDAO.procurar(tipo).orElse(null);
         configuracaoDAO.guardar(configuracao);
 
         int alterados = 0;
         for (Quarto quarto : quartoDAO.listarTodos()) {
-            if (quarto.getTipo() == tipo && quarto.aplicarConfiguracao(configuracao)) {
+            if (quarto.getTipo() == tipo && quarto.aplicarConfiguracao(anterior, configuracao)) {
                 quartoDAO.atualizar(quarto);
                 alterados++;
             }
