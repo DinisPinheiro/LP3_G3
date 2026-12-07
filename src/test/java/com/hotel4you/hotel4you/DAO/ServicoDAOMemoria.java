@@ -2,7 +2,7 @@ package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.Servico;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,11 +52,20 @@ public class ServicoDAOMemoria implements ServicoDAO {
 
     @Override
     public List<Servico> listarTodos() {
-        return new ArrayList<>(servicos.values());
+        return ordenados(servicos.values().stream());
     }
 
     @Override
     public List<Servico> listarAtivos() {
-        return servicos.values().stream().filter(Servico::isAtivo).collect(Collectors.toList());
+        return ordenados(servicos.values().stream().filter(Servico::isAtivo));
+    }
+
+    /** Na ordem do DAO real (S8-05): por tipo, categoria e nome (sem distinguir maiúsculas), depois pelo id. */
+    private static List<Servico> ordenados(java.util.stream.Stream<Servico> itens) {
+        return itens.sorted(Comparator.comparing((Servico s) -> s.getTipo().name())
+                        .thenComparing(s -> s.getCategoria() == null ? "" : s.getCategoria(), String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(Servico::getNome, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingInt(Servico::getId))
+                .collect(Collectors.toList());
     }
 }

@@ -107,10 +107,45 @@ public class AprovacaoImportacoesController {
      * @throws AcessoDadosException     se não for possível guardar
      */
     public void aprovar(int idImportacao, Map<String, Integer> conversoes) {
+        aprovar(idImportacao, conversoes, Map.of());
+    }
+
+    /**
+     * Os produtos do ficheiro que ainda não existem em stock e vão ser criados ao aprovar (S8-05), para o
+     * gestor ou o rececionista indicar se cada um é consumível.
+     *
+     * @param idImportacao identificador da importação
+     * @return as descrições dos produtos novos, pela ordem do ficheiro (vazio se todos já existem)
+     * @throws IllegalArgumentException se a importação não existir
+     * @throws XmlInvalidoException     se o ficheiro já não for válido
+     * @throws SecurityException        se o utilizador não for gestor nem rececionista
+     * @throws AcessoDadosException     se não for possível ler
+     */
+    public List<String> consultarProdutosNovos(int idImportacao) {
+        exigirDecisor();
+        return gestaoStock.consultarProdutosNovos(lerEncomenda(obter(idImportacao)));
+    }
+
+    /**
+     * Igual a {@link #aprovar(int, Map)}, com a indicação de que produtos novos são consumíveis (S8-05).
+     * Um produto que já existe em stock mantém a indicação que tem.
+     *
+     * @param idImportacao identificador da importação
+     * @param conversoes   unidades por caixa de cada produto, pela descrição do produto
+     * @param consumiveis  para cada produto novo, pela descrição, {@code true} se é consumível
+     * @throws com.hotel4you.hotel4you.Model.ConversaoEmFaltaException se uma linha vier em caixas sem
+     *                                  conversão; o ficheiro continua pendente
+     * @throws IllegalStateException    se o ficheiro já foi aprovado ou rejeitado
+     * @throws IllegalArgumentException se a importação não existir ou o material não puder dar entrada
+     * @throws XmlInvalidoException     se o ficheiro já não for válido
+     * @throws SecurityException        se o utilizador não for gestor nem rececionista
+     * @throws AcessoDadosException     se não for possível guardar
+     */
+    public void aprovar(int idImportacao, Map<String, Integer> conversoes, Map<String, Boolean> consumiveis) {
         Utilizador decisor = exigirDecisor();
         ImportacaoFornecedor importacao = obter(idImportacao);
         importacao.exigirPendente();
-        gestaoStock.darEntrada(lerEncomenda(importacao), conversoes);
+        gestaoStock.darEntrada(lerEncomenda(importacao), conversoes, consumiveis);
         importacao.aprovar(decisor, LocalDateTime.now());
         try {
             importacaoDAO.guardarDecisao(importacao);

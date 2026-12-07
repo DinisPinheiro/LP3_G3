@@ -1,5 +1,5 @@
 /* ============================================================================================
-   Hotel4You - base de dados DE TESTE (S7-04)
+   Hotel4You - base de dados DE TESTE (S7-04, S8-06): isolada da base de dados de produção
    --------------------------------------------------------------------------------------------
    Script SQL que cria, numa base de dados H2 EM MEMÓRIA, as mesmas tabelas, chaves e restrições
    que a base de dados do ISEP tem depois de corridos os scripts da pasta DATABASE/

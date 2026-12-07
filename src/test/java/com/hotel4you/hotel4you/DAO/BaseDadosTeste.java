@@ -4,20 +4,22 @@ import java.io.IOException;
 import java.sql.SQLException;
 
 /**
- * Base de dados onde correm os testes de persistência (S7-04).
+ * Base de dados onde correm os testes de persistência (S7-04, S8-06).
  * <p>
- * Há duas implementações:
+ * Os testes <b>nunca tocam na base de dados de produção</b>. Há duas implementações:
  * <ul>
- *   <li>{@link BaseDadosSqlServer}: a <b>mesma base de dados da aplicação</b> (a do SQL Server do ISEP, lida de
- *       {@code db.properties}). Cada teste corre numa transação que <b>nunca é gravada</b>: no fim volta tudo
- *       atrás e os dados reais ficam exatamente como estavam;</li>
- *   <li>{@link BaseDadosH2}: base de dados em memória, para quando não há ligação ao servidor.</li>
+ *   <li>{@link BaseDadosH2} (por omissão): base de dados <b>isolada</b>, em memória, criada de raiz para cada teste
+ *       pelo script SQL {@code src/test/resources/db/esquema_teste.sql}. Não precisa de rede nem de credenciais,
+ *       por isso corre da mesma maneira no Maven e no IntelliJ de todos os elementos do grupo;</li>
+ *   <li>{@link BaseDadosSqlServer} (só se for pedido com {@code -Dh4y.bd=sqlserver}): corre os mesmos testes no
+ *       SQL Server real, dentro de uma transação que nunca é gravada. Serve para confirmar que o H2 se comporta
+ *       como o servidor; não é usado em condições normais.</li>
  * </ul>
  * Qual se usa decide-se em {@link #criar(String)}.
  */
 public interface BaseDadosTeste {
 
-    /** Propriedade do sistema que escolhe a base de dados: {@code sqlserver}, {@code h2} ou {@code auto}. */
+    /** Propriedade do sistema que escolhe a base de dados: {@code h2} (por omissão) ou {@code sqlserver}. */
     String PROPRIEDADE_MODO = "h4y.bd";
 
     /**
@@ -39,10 +41,8 @@ public interface BaseDadosTeste {
     /**
      * Abre a base de dados de teste.
      * <ul>
-     *   <li>{@code -Dh4y.bd=sqlserver}: usa sempre o SQL Server (falha se não houver ligação);</li>
-     *   <li>{@code -Dh4y.bd=h2}: usa sempre o H2 em memória;</li>
-     *   <li>por omissão ({@code auto}): usa o SQL Server se {@code db.properties} estiver preenchido e o servidor
-     *       responder; senão avisa e usa o H2.</li>
+     *   <li>por omissão (ou {@code -Dh4y.bd=h2}): H2 em memória, criado pelo {@code esquema_teste.sql};</li>
+     *   <li>{@code -Dh4y.bd=sqlserver}: usa o SQL Server de {@code db.properties} (falha se não houver ligação).</li>
      * </ul>
      *
      * @param nome nome do teste (só serve para dar nome à base H2)
@@ -50,26 +50,10 @@ public interface BaseDadosTeste {
      * @throws SQLException se não for possível prepará-la
      */
     static BaseDadosTeste criar(String nome) throws SQLException {
-        String modo = System.getProperty(PROPRIEDADE_MODO, "auto").trim().toLowerCase();
-        switch (modo) {
-            case "h2":
-                return BaseDadosH2.comEsquema(nome);
-            case "sqlserver":
-                return BaseDadosSqlServer.abrir();
-            default:
-                if (BaseDadosSqlServer.servidorIndisponivel()) {
-                    return BaseDadosH2.comEsquema(nome);   // já falhou neste arranque: não perde tempo a tentar outra vez
-                }
-                if (!BaseDadosSqlServer.configurada()) {
-                    BaseDadosSqlServer.marcarIndisponivel("não há db.properties preenchido");
-                    return BaseDadosH2.comEsquema(nome);
-                }
-                try {
-                    return BaseDadosSqlServer.abrir();
-                } catch (SQLException | RuntimeException e) {
-                    BaseDadosSqlServer.marcarIndisponivel("não foi possível usar o SQL Server (" + e.getMessage() + ")");
-                    return BaseDadosH2.comEsquema(nome);
-                }
+        String modo = System.getProperty(PROPRIEDADE_MODO, "h2").trim().toLowerCase();
+        if (modo.equals("sqlserver")) {
+            return BaseDadosSqlServer.abrir();
         }
+        return BaseDadosH2.comEsquema(nome);
     }
 }
