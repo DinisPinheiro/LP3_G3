@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.GestaoServicosController;
 import com.hotel4you.hotel4you.Model.Artigo;
+import com.hotel4you.hotel4you.Model.LocalHotel;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.TipoCobranca;
 import com.hotel4you.hotel4you.Model.enums.TipoServico;
@@ -31,6 +32,11 @@ import java.util.Optional;
  * <p>
  * S7-01: o gestor pode escolher o produto do stock que o serviço gasta (ex.: bebidas) e a quantidade
  * por unidade; "Sem produto" desliga o serviço do stock.
+ * <p>
+ * O gestor pode ainda escolher o local do hotel a que o serviço dá acesso na picagem de cartões (ex.: o campo
+ * de padel); "Sem local" desliga o serviço de qualquer local. Em alternativa, "Aparece na picagem de cartões"
+ * cria um local novo com o nome do serviço, no piso escolhido; fica marcada por omissão nos serviços novos
+ * (não nos extras). Os locais também se criam em {@code GestaoLocaisView.fxml}.
  * <p>
  * S7-05: as leituras e as gravações correm em segundo plano, para o ecrã não bloquear numa rede lenta.
  */
@@ -71,6 +77,12 @@ public class GestaoServicosViewController {
     private ComboBox<Artigo> campoProduto;
     @FXML
     private TextField campoQuantidadeProduto;
+    @FXML
+    private ComboBox<LocalHotel> campoLocal;
+    @FXML
+    private CheckBox campoCriarLocal;
+    @FXML
+    private ComboBox<Integer> campoPisoLocal;
 
     /**
      * @param controller controller que configura os serviços e extras
@@ -98,6 +110,7 @@ public class GestaoServicosViewController {
         if (configura) {
             configurarTipos();
             configurarProdutos();
+            configurarLocais();
             listaServicos.getSelectionModel().selectedItemProperty().addListener((observavel, antigo, novo) -> {
                 if (novo != null) {
                     labelMensagem.setText("");
@@ -135,6 +148,14 @@ public class GestaoServicosViewController {
             }
         }
         // Os campos são lidos aqui, na thread do JavaFX; só a gravação corre em segundo plano.
+        LocalHotel local = campoLocal.getValue();
+        String codigoLocal = local == null ? null : local.getCodigo();
+        // Sem local escolhido, "Aparece na picagem" cria um local com o nome do serviço.
+        Integer pisoLocalNovo = local == null && campoCriarLocal.isSelected() ? campoPisoLocal.getValue() : null;
+        if (local == null && campoCriarLocal.isSelected() && pisoLocalNovo == null) {
+            mostrar("Escolha o piso do local que vai aparecer na picagem de cartões.", COR_ERRO);
+            return;
+        }
         TipoServico tipo = campoTipo.getValue();
         String nome = campoNome.getText();
         String categoria = campoCategoria.getText();
@@ -145,26 +166,43 @@ public class GestaoServicosViewController {
         if (servicoSelecionado == null) {
             SegundoPlano.gravar(labelMensagem, "Criar serviço",
                     () -> controller.criarServico(tipo, nome, categoria, descricao, preco.get(), cobranca,
-                            idProduto, quantidade),
-                    criado -> atualizarLista(() -> {
-                        selecionarPorId(criado.getId());
-                        mostrar("'" + criado.getNome() + "' criado.", COR_SUCESSO);
-                    }),
+                            idProduto, quantidade, codigoLocal, pisoLocalNovo),
+                    criado -> {
+                        // O local novo (se houve) tem de aparecer também na lista de locais do formulário.
+                        carregarLocais();
+                        atualizarLista(() -> {
+                            selecionarPorId(criado.getId());
+                            mostrar("'" + criado.getNome() + "' criado. " + onde(criado), COR_SUCESSO);
+                        });
+                    },
                     this::mostrarErroAoGuardar);
         } else {
             int id = servicoSelecionado.getId();
             SegundoPlano.gravar(labelMensagem, "Guardar serviço",
                     () -> {
                         controller.editarServico(id, tipo, nome, categoria, descricao, preco.get(), cobranca, ativo,
-                                idProduto, quantidade);
+                                idProduto, quantidade, codigoLocal, pisoLocalNovo);
                         return null;
                     },
-                    semResultado -> atualizarLista(() -> {
-                        selecionarPorId(id);
-                        mostrar("'" + nome.trim() + "' guardado.", COR_SUCESSO);
-                    }),
+                    semResultado -> {
+                        carregarLocais();
+                        atualizarLista(() -> {
+                            selecionarPorId(id);
+                            Servico guardado = listaServicos.getSelectionModel().getSelectedItem();
+                            mostrar("'" + nome.trim() + "' guardado. " + (guardado == null ? "" : onde(guardado)),
+                                    COR_SUCESSO);
+                        });
+                    },
                     this::mostrarErroAoGuardar);
         }
+    }
+
+    /** Diz ao gestor se o serviço aparece na picagem de cartões e em que local. */
+    private static String onde(Servico servico) {
+        return servico.temLocal()
+                ? "Aparece na picagem de cartões como \"" + servico.getLocal().getNome()
+                  + "\"; o cartão só abre se o serviço estiver na reserva."
+                : "Não tem local, por isso não aparece na picagem de cartões.";
     }
 
     private void mostrarErroAoGuardar(RuntimeException erro) {
@@ -178,6 +216,12 @@ public class GestaoServicosViewController {
     private void onSemProduto() {
         campoProduto.setValue(null);
         campoQuantidadeProduto.clear();
+    }
+
+    /** Chamado pelo botão "Sem local": o serviço deixa de dar acesso a um local na picagem de cartões. */
+    @FXML
+    private void onSemLocal() {
+        campoLocal.setValue(null);
     }
 
     /** Chamado pelo botão "Voltar ao menu". */
@@ -236,6 +280,91 @@ public class GestaoServicosViewController {
         });
     }
 
+    private void configurarLocais() {
+        java.util.List<Integer> pisos = new java.util.ArrayList<>();
+        for (int piso = com.hotel4you.hotel4you.Utils.Constantes.PISO_MIN;
+             piso <= com.hotel4you.hotel4you.Utils.Constantes.PISO_MAX; piso++) {
+            pisos.add(piso);
+        }
+        campoPisoLocal.setItems(FXCollections.observableArrayList(pisos));
+        campoPisoLocal.setConverter(new StringConverter<Integer>() {
+            @Override
+            public String toString(Integer piso) {
+                return piso == null ? "" : "Piso " + piso;
+            }
+
+            @Override
+            public Integer fromString(String texto) {
+                return null;
+            }
+        });
+        // Com um local escolhido na lista não há local novo para criar.
+        campoLocal.valueProperty().addListener((observavel, antigo, novo) -> atualizarCriarLocal());
+        campoCriarLocal.selectedProperty().addListener((observavel, antigo, novo) -> atualizarCriarLocal());
+        campoLocal.setConverter(new StringConverter<LocalHotel>() {
+            @Override
+            public String toString(LocalHotel local) {
+                return local == null ? "" : local.getNome();
+            }
+
+            @Override
+            public LocalHotel fromString(String texto) {
+                return null;
+            }
+        });
+        // Um serviço (não um extra) sem local aparece na picagem de cartões por omissão.
+        campoTipo.valueProperty().addListener((observavel, antigo, tipo) -> {
+            boolean semLocal = campoLocal.getValue() == null
+                    && (servicoSelecionado == null || !servicoSelecionado.temLocal());
+            if (semLocal) {
+                campoCriarLocal.setSelected(tipo == TipoServico.SERVICO);
+            }
+        });
+        carregarLocais();
+    }
+
+    /** Lê os locais do hotel em segundo plano e põe-nos na lista de escolha do formulário. */
+    private void carregarLocais() {
+        SegundoPlano.executar("Locais do hotel (serviços)", controller::consultarLocais,
+                locais -> {
+                    campoLocal.setItems(FXCollections.observableArrayList(locais));
+                    // Se já havia um serviço aberto, volta a escolher o seu local na lista nova.
+                    if (servicoSelecionado != null) {
+                        selecionarLocal(servicoSelecionado.getLocal());
+                    }
+                },
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
+    }
+
+    /** O piso e a opção "Aparece na picagem" só valem quando não há um local escolhido na lista. */
+    private void atualizarCriarLocal() {
+        boolean semLocal = campoLocal.getValue() == null;
+        campoCriarLocal.setDisable(!semLocal);
+        if (!semLocal) {
+            campoCriarLocal.setSelected(false);
+        }
+        campoPisoLocal.setDisable(!semLocal || !campoCriarLocal.isSelected());
+        if (campoPisoLocal.isDisabled()) {
+            campoPisoLocal.setValue(null);
+        } else if (campoPisoLocal.getValue() == null) {
+            campoPisoLocal.setValue(1);
+        }
+    }
+
+    /** Escolhe na lista o local com o mesmo código (os objetos vêm de leituras diferentes). */
+    private void selecionarLocal(LocalHotel local) {
+        campoLocal.setValue(null);
+        if (local == null) {
+            return;
+        }
+        for (LocalHotel item : campoLocal.getItems()) {
+            if (item.getCodigo().equals(local.getCodigo())) {
+                campoLocal.setValue(item);
+                return;
+            }
+        }
+    }
+
     /** Escolhe na lista o produto com o mesmo id (os objetos vêm de leituras diferentes). */
     private void selecionarProduto(Artigo produto) {
         campoProduto.setValue(null);
@@ -282,6 +411,9 @@ public class GestaoServicosViewController {
         campoAtivo.setDisable(true);
         campoProduto.setValue(null);
         campoQuantidadeProduto.clear();
+        campoLocal.setValue(null);
+        campoCriarLocal.setSelected(false);
+        atualizarCriarLocal();
         labelModo.setText("Novo serviço ou extra");
     }
 
@@ -297,6 +429,9 @@ public class GestaoServicosViewController {
         campoAtivo.setDisable(false);
         selecionarProduto(servico.getProduto());
         campoQuantidadeProduto.setText(servico.temProduto() ? String.valueOf(servico.getQuantidadeProduto()) : "");
+        selecionarLocal(servico.getLocal());
+        campoCriarLocal.setSelected(!servico.temLocal() && servico.getTipo() == TipoServico.SERVICO);
+        atualizarCriarLocal();
         labelModo.setText("A editar: " + servico.getNome());
     }
 
@@ -310,9 +445,10 @@ public class GestaoServicosViewController {
         String estado = servico.isAtivo() ? "" : "  |  Inativo";
         String descricao = servico.getDescricao().isBlank() ? "" : "\n" + servico.getDescricao();
         String produto = servico.temProduto() ? "\nStock: " + servico.getQuantidadeProduto() + " "
-                + servico.getProduto().getUnidade() + " de " + servico.getProduto().getNome() + " por unidade" : "";
+                                                + servico.getProduto().getUnidade() + " de " + servico.getProduto().getNome() + " por unidade" : "";
+        String local = servico.temLocal() ? "\nLocal de picagem: " + servico.getLocal().getNome() : "";
         return servico.getNome() + "  |  " + servico.getTipo().getNome() + categoria + "\n"
                 + Utils.formatarPreco(servico.getValor()) + " " + servico.getCobranca().getNome().toLowerCase()
-                + estado + descricao + produto;
+                + estado + descricao + produto + local;
     }
 }

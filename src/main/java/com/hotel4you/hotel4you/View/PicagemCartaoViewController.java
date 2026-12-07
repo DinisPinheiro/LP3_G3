@@ -24,7 +24,8 @@ import java.util.List;
  * Qualquer pessoa pode picar sem ter feito login. Quando se indica o número do cartão (Enter ou ao
  * sair do campo), a janela pergunta ao controller de que tipo é o cartão e <b>atualiza-se</b>: só oferece
  * os locais que o perfil do dono pode picar (tabela de acessos por perfil) e só pede o NIF aos clientes.
- * Os funcionários e os gestores indicam só o cartão e o local.
+ * Os funcionários e os gestores indicam só o cartão e o local. Os locais são lidos outra vez a cada
+ * verificação, para aparecerem os que o gestor criou depois de a janela abrir (ex.: o local de um serviço).
  */
 public class PicagemCartaoViewController {
 
@@ -116,15 +117,22 @@ public class PicagemCartaoViewController {
 
         SegundoPlano.executar(
                 "Verificar cartão",
-                () -> controller.informacaoDoCartao(numero),
-                info -> {
+                // Os locais voltam a ser lidos: o gestor pode ter criado locais depois de esta janela abrir.
+                () -> new CartaoELocais(controller.informacaoDoCartao(numero), controller.listarLocais()),
+                resposta -> {
                     // Se o utilizador já escreveu outro número entretanto, esta resposta já não vale.
                     if (texto.equals(campoCartao.getText().trim())) {
-                        aplicarInformacao(info);
+                        todosOsLocais.clear();
+                        todosOsLocais.addAll(resposta.locais());
+                        aplicarInformacao(resposta.info());
                     }
                 },
                 erro -> mostrarErro(erro.getMessage())
         );
+    }
+
+    /** O que se sabe do cartão e a lista de locais atual. */
+    private record CartaoELocais(InfoCartao info, List<LocalHotel> locais) {
     }
 
     /** Chamado pelo botão "Picar cartão" (ou Enter). */

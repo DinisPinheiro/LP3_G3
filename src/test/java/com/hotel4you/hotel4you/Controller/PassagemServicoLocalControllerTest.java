@@ -84,6 +84,24 @@ class PassagemServicoLocalControllerTest {
     }
 
     @Test
+    void servicoCriadoComLocalAutomaticoApareceNaPicagemESoAbreSeEstiverNaReserva() {
+        Servico torneio = gestaoServicos.criarServico(TipoServico.SERVICO, "Torneio de ténis", "Desporto", "",
+                new BigDecimal("30.00"), TipoCobranca.POR_UNIDADE, null, 0, null, 1);
+
+        // Aparece na lista de locais da picagem, para qualquer cartão de cliente.
+        assertTrue(controller.listarLocais().stream().anyMatch(l -> l.getCodigo().equals("TORNEIO_DE_TENIS")));
+        assertTrue(controller.informacaoDoCartao(CARTAO_CLIENTE).codigosLocais().contains("TORNEIO_DE_TENIS"));
+
+        // Mas só abre se o serviço estiver incluído na reserva.
+        assertThrows(AcessoRecusadoException.class,
+                () -> controller.picar(CARTAO_CLIENTE, NIF, "TORNEIO_DE_TENIS", null));
+
+        clienteContrataOServico(torneio);
+
+        assertEquals("TORNEIO_DE_TENIS", controller.picar(CARTAO_CLIENTE, NIF, "TORNEIO_DE_TENIS", null).getLocal());
+    }
+
+    @Test
     void clienteSemOServicoNaReservaNaoPicaNoLocal() {
         assertThrows(AcessoRecusadoException.class, () -> controller.picar(CARTAO_CLIENTE, NIF, PADEL, null));
 
