@@ -10,6 +10,9 @@ import java.util.Objects;
  * S6-04: a saída de stock ({@link TipoMovimento#SAIDA}) leva sempre uma justificação (por exemplo,
  * "televisão avariada"); a utilização ({@link TipoMovimento#UTILIZACAO}) regista o consumo de produtos
  * consumíveis no check-out de uma reserva.
+ * <p>
+ * S9-08: um movimento pode indicar a reserva (e o quarto) a que pertence, para o histórico de cada produto
+ * mostrar onde foi usado ({@link TipoMovimento#UTILIZACAO}) e devolvido ({@link TipoMovimento#DEVOLUCAO}).
  */
 public class MovimentoStock {
 
@@ -19,6 +22,8 @@ public class MovimentoStock {
     private final Utilizador utilizador;
     private final Artigo artigo;
     private final String justificacao;
+    private final Integer idReserva;
+    private final Integer numeroQuarto;
 
     /** Tamanho máximo da justificação (coluna dbo.MovimentoStock.Justificacao). */
     public static final int MAX_JUSTIFICACAO = 200;
@@ -47,6 +52,28 @@ public class MovimentoStock {
      */
     public MovimentoStock(TipoMovimento tipo, int quantidade, LocalDateTime dataHora,
                           Utilizador utilizador, Artigo artigo, String justificacao) {
+        this(tipo, quantidade, dataHora, utilizador, artigo, justificacao, null, null);
+    }
+
+    /**
+     * Movimento ligado a uma reserva (S9-08), por exemplo o consumo ou a devolução no check-out.
+     *
+     * @param tipo         tipo de movimento
+     * @param quantidade   quantidade movimentada, pelo menos 1
+     * @param dataHora     momento do registo
+     * @param utilizador   quem registou
+     * @param artigo       artigo movimentado
+     * @param justificacao motivo do movimento; obrigatório nas saídas, até {@value #MAX_JUSTIFICACAO} caracteres
+     * @param idReserva    reserva a que o movimento pertence, ou {@code null} (um valor inferior a 1 conta como nenhuma)
+     * @param numeroQuarto número do quarto da reserva, ou {@code null}
+     * @throws IllegalArgumentException se a quantidade for inferior a 1, se for uma saída sem justificação
+     *                                  ou se a justificação for longa demais
+     */
+    public MovimentoStock(TipoMovimento tipo, int quantidade, LocalDateTime dataHora,
+                          Utilizador utilizador, Artigo artigo, String justificacao,
+                          Integer idReserva, Integer numeroQuarto) {
+        this.idReserva = idReserva != null && idReserva > 0 ? idReserva : null;
+        this.numeroQuarto = numeroQuarto;
         String motivo = justificacao == null ? "" : justificacao.trim();
         if (tipo == TipoMovimento.SAIDA && motivo.isEmpty()) {
             throw new IllegalArgumentException("Indique a justificação da saída de stock (ex.: televisão avariada).");
@@ -88,5 +115,28 @@ public class MovimentoStock {
     /** @return o motivo do movimento (vazio nas entradas sem motivo) */
     public String getJustificacao() {
         return justificacao;
+    }
+
+    /** @return o número da reserva a que o movimento pertence, ou {@code null} se não é de nenhuma reserva */
+    public Integer getIdReserva() {
+        return idReserva;
+    }
+
+    /** @return o número do quarto da reserva, ou {@code null} se não se sabe */
+    public Integer getNumeroQuarto() {
+        return numeroQuarto;
+    }
+
+    /**
+     * @return a reserva e o quarto do movimento para mostrar (ex.: "Reserva 12 · Quarto 205"), ou "-" se o
+     *         movimento não é de nenhuma reserva (entradas e saídas manuais)
+     */
+    public String descreverReservaQuarto() {
+        if (idReserva == null && numeroQuarto == null) {
+            return "-";
+        }
+        String reserva = idReserva == null ? "" : "Reserva " + idReserva;
+        String quarto = numeroQuarto == null ? "" : "Quarto " + numeroQuarto;
+        return reserva.isEmpty() || quarto.isEmpty() ? reserva + quarto : reserva + " · " + quarto;
     }
 }

@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.Controller;
 import com.hotel4you.hotel4you.DAO.DAOException;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAO;
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
+import com.hotel4you.hotel4you.Model.ProdutoCoincidente;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
@@ -142,10 +143,65 @@ public class AprovacaoImportacoesController {
      * @throws AcessoDadosException     se não for possível guardar
      */
     public void aprovar(int idImportacao, Map<String, Integer> conversoes, Map<String, Boolean> consumiveis) {
+        aprovar(idImportacao, conversoes, consumiveis, Map.of());
+    }
+
+    /**
+     * Os produtos do ficheiro que têm o mesmo nome de um produto que já está em stock, mas só de outros fornecedores
+     * (S9-06). Nada é apagado nem substituído: o gestor ou o rececionista decide, para cada um, se é o mesmo
+     * produto ou um produto diferente, e passa a decisão a {@link #aprovar(int, Map, Map, Map)}.
+     *
+     * @param idImportacao identificador da importação
+     * @return os produtos coincidentes, pela ordem do ficheiro (vazio se não há nenhum)
+     * @throws IllegalArgumentException se a importação não existir
+     * @throws XmlInvalidoException     se o ficheiro já não for válido
+     * @throws SecurityException        se o utilizador não for gestor nem rececionista
+     * @throws AcessoDadosException     se não for possível ler
+     */
+    public List<ProdutoCoincidente> consultarProdutosCoincidentes(int idImportacao) {
+        exigirDecisor();
+        return gestaoStock.consultarProdutosCoincidentes(lerEncomenda(obter(idImportacao)));
+    }
+
+    /**
+     * Igual a {@link #consultarProdutosNovos(int)}, tendo em conta a decisão sobre os produtos coincidentes (S9-06).
+     *
+     * @param idImportacao identificador da importação
+     * @param mesmoProduto para cada produto coincidente, pela descrição, {@code true} se é o mesmo produto
+     * @return as descrições dos produtos que vão ser criados, pela ordem do ficheiro
+     * @throws IllegalArgumentException se a importação não existir
+     * @throws XmlInvalidoException     se o ficheiro já não for válido
+     * @throws SecurityException        se o utilizador não for gestor nem rececionista
+     * @throws AcessoDadosException     se não for possível ler
+     */
+    public List<String> consultarProdutosNovos(int idImportacao, Map<String, Boolean> mesmoProduto) {
+        exigirDecisor();
+        return gestaoStock.consultarProdutosNovos(lerEncomenda(obter(idImportacao)), mesmoProduto);
+    }
+
+    /**
+     * Igual a {@link #aprovar(int, Map, Map)}, com a decisão do gestor ou do rececionista sobre os produtos que
+     * coincidem com os de outros fornecedores (S9-06): o mesmo produto (o produto mestre fica com a quantidade de
+     * cada fornecedor) ou um produto diferente (fica à parte). Sem decisão, é o mesmo produto.
+     *
+     * @param idImportacao identificador da importação
+     * @param conversoes   unidades por caixa de cada produto, pela descrição do produto
+     * @param consumiveis  para cada produto novo, pela descrição, {@code true} se é consumível
+     * @param mesmoProduto para cada produto coincidente, pela descrição, {@code true} se é o mesmo produto
+     * @throws com.hotel4you.hotel4you.Model.ConversaoEmFaltaException se uma linha vier em caixas sem
+     *                                  conversão; o ficheiro continua pendente
+     * @throws IllegalStateException    se o ficheiro já foi aprovado ou rejeitado
+     * @throws IllegalArgumentException se a importação não existir ou o material não puder dar entrada
+     * @throws XmlInvalidoException     se o ficheiro já não for válido
+     * @throws SecurityException        se o utilizador não for gestor nem rececionista
+     * @throws AcessoDadosException     se não for possível guardar
+     */
+    public void aprovar(int idImportacao, Map<String, Integer> conversoes, Map<String, Boolean> consumiveis,
+                        Map<String, Boolean> mesmoProduto) {
         Utilizador decisor = exigirDecisor();
         ImportacaoFornecedor importacao = obter(idImportacao);
         importacao.exigirPendente();
-        gestaoStock.darEntrada(lerEncomenda(importacao), conversoes, consumiveis);
+        gestaoStock.darEntrada(lerEncomenda(importacao), conversoes, consumiveis, mesmoProduto);
         importacao.aprovar(decisor, LocalDateTime.now());
         try {
             importacaoDAO.guardarDecisao(importacao);

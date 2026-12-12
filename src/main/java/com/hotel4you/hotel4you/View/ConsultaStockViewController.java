@@ -28,6 +28,9 @@ import java.util.List;
  * <p>
  * S7-02: o stock mostra as unidades (ex.: "25 un (2 cx + 5 un)") e a conversão de cada produto; o botão
  * "Unidades dos produtos" abre a janela {@code UnidadesProdutosView.fxml}.
+ * <p>
+ * S9-06: cada produto mostra a quantidade de cada fornecedor. S9-08: o botão "Histórico de movimentos" abre a
+ * janela {@code HistoricoMovimentosView.fxml}, com os movimentos de um produto.
  */
 public class ConsultaStockViewController {
 
@@ -63,6 +66,8 @@ public class ConsultaStockViewController {
     private TableColumn<Artigo, String> colunaTaxa;
     @FXML
     private TableColumn<Artigo, String> colunaFornecedor;
+    @FXML
+    private TableColumn<Artigo, String> colunaStockFornecedores;
     @FXML
     private Label labelMensagem;
     @FXML
@@ -105,6 +110,8 @@ public class ConsultaStockViewController {
                 ? "" : c.getValue().getTaxaPercentagem() + "%"));
         colunaFornecedor.setCellValueFactory(c -> texto(c.getValue().getFornecedor() == null
                 ? "" : c.getValue().getFornecedor().getNome()));
+        // S9-06: a quantidade de cada fornecedor do produto (produto mestre).
+        colunaStockFornecedores.setCellValueFactory(c -> texto(c.getValue().descreverStockPorFornecedor()));
         tabelaStock.setPlaceholder(new Label("Ainda não há artigos em stock."));
         // Histórico de saídas (S6-04): saídas com justificação e consumos no check-out.
         colunaSaidaData.setCellValueFactory(c -> texto(c.getValue().getDataHora().format(FORMATO_DATA_HORA)));
@@ -129,6 +136,17 @@ public class ConsultaStockViewController {
             labelMensagem.setStyle(COR_ERRO);
         }
         onAtualizar();
+    }
+
+    /** Chamado pelo botão "Histórico de movimentos" (S9-08): abre a janela com o filtro por produto. */
+    @FXML
+    private void onHistoricoMovimentos() {
+        try {
+            Navegador.abrirJanela("HistoricoMovimentosView.fxml", "Hotel4You - Histórico de movimentos");
+        } catch (RuntimeException e) {
+            labelMensagem.setText(e.getMessage());
+            labelMensagem.setStyle(COR_ERRO);
+        }
     }
 
     /** Chamado pelo botão "Unidades dos produtos" (S7-02): abre a janela das conversões e, ao fechar, atualiza. */

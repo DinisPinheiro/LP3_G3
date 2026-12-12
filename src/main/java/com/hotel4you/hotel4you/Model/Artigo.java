@@ -1,6 +1,8 @@
 package com.hotel4you.hotel4you.Model;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -39,6 +41,8 @@ public class Artigo {
     private Integer taxaPercentagem;
     /** Quantas unidades principais tem uma caixa (ex.: 10), ou {@code null} se ainda não se sabe (S7-02). */
     private Integer unidadesPorCaixa;
+    /** S9-06: quanto deste produto (o produto mestre) veio de cada fornecedor; a soma é o stock real. */
+    private List<StockFornecedor> stockPorFornecedor = new ArrayList<>();
 
     /** Unidade principal dos produtos contados à unidade (S7-02). */
     public static final String UNIDADE = "un";
@@ -74,6 +78,9 @@ public class Artigo {
      */
     public void aplicar(MovimentoStock movimento) {
         Objects.requireNonNull(movimento, "O movimento é obrigatório.");
+        if (!movimento.getTipo().alteraStock()) {
+            return;   // S9-08: a devolução só fica no histórico, o stock real não muda
+        }
         int quantidade = movimento.getQuantidade();
         if (movimento.getTipo().aumentaStock()) {
             quantidadeAtual += quantidade;
@@ -195,6 +202,40 @@ public class Artigo {
         }
         quantidadeAtual = Math.max(0, quantidadeAtual - quantidade);
         return true;
+    }
+
+    /**
+     * S9-06: o stock deste produto por fornecedor. Quando dois fornecedores enviam o mesmo artigo, o produto
+     * mestre mantém-se e cada fornecedor fica com a sua quantidade (e o seu preço e taxa).
+     *
+     * @return os fornecedores deste produto com a quantidade de cada um (lista não modificável, pode ser vazia)
+     */
+    public List<StockFornecedor> getStockPorFornecedor() {
+        return List.copyOf(stockPorFornecedor);
+    }
+
+    /**
+     * Indica o stock deste produto por fornecedor (usado pelo DAO ao ler o artigo). Não altera o stock real.
+     *
+     * @param stockPorFornecedor a quantidade de cada fornecedor; {@code null} equivale a nenhuma
+     */
+    public void setStockPorFornecedor(List<StockFornecedor> stockPorFornecedor) {
+        this.stockPorFornecedor = stockPorFornecedor == null ? new ArrayList<>() : new ArrayList<>(stockPorFornecedor);
+    }
+
+    /**
+     * @return o stock por fornecedor em texto (ex.: "Fornecedor A: 30 un; Fornecedor B: 20 un"), ou vazio se
+     *         o produto não tem fornecedores
+     */
+    public String descreverStockPorFornecedor() {
+        StringBuilder texto = new StringBuilder();
+        for (StockFornecedor stock : stockPorFornecedor) {
+            if (texto.length() > 0) {
+                texto.append("; ");
+            }
+            texto.append(stock.fornecedor().getNome()).append(": ").append(stock.quantidade()).append(' ').append(unidade);
+        }
+        return texto.toString();
     }
 
     /** @return o fornecedor da última entrada deste artigo, ou {@code null} se não tiver */

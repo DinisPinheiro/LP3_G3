@@ -6,6 +6,8 @@ import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.ConversaoUnidades;
 import com.hotel4you.hotel4you.Model.Fornecedor;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
+import com.hotel4you.hotel4you.Model.ProdutoCoincidente;
+import com.hotel4you.hotel4you.Model.StockFornecedor;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.FornecedorEncomenda;
@@ -42,6 +44,13 @@ import java.util.Objects;
  * a conversão do ficheiro ou, se não vier, com a que o gestor ou o funcionário define
  * ({@link #darEntrada(EncomendaFornecedor, Map)}); a regra está em {@link ConversaoUnidades}. A conversão
  * de cada produto também se define em "Unidades dos produtos" ({@link #definirConversaoCaixa(int, int)}).
+ * <p>
+ * S9-06: quando dois fornecedores enviam o mesmo artigo, o produto existente nunca é apagado nem substituído.
+ * {@link #consultarProdutosCoincidentes(EncomendaFornecedor)} diz que produtos do ficheiro têm o nome de um
+ * produto que só vem de outros fornecedores; quem aprova decide se é o mesmo produto (o produto mestre fica com a
+ * quantidade de cada fornecedor) ou um produto diferente (fica à parte, com o nome do fornecedor).
+ * <p>
+ * S9-08: {@link #consultarMovimentos(Integer)} devolve o histórico de movimentos de um produto.
  */
 public class GestaoStockController {
 
@@ -116,12 +125,34 @@ public class GestaoStockController {
      */
     public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes,
                           Map<String, Boolean> consumiveis) {
+        return darEntrada(encomenda, conversoes, consumiveis, Map.of());
+    }
+
+    /**
+     * Igual a {@link #darEntrada(EncomendaFornecedor, Map, Map)}, com a decisão sobre os produtos que têm o nome
+     * de um produto que já existe de outros fornecedores (S9-06, ver {@link #consultarProdutosCoincidentes}).
+     *
+     * @param encomenda    encomenda lida de um ficheiro válido
+     * @param conversoes   unidades por caixa de cada produto, pela descrição do produto
+     * @param consumiveis  para cada produto novo, pela descrição, {@code true} se é consumível
+     * @param mesmoProduto para cada produto coincidente, pela descrição, {@code true} se é o mesmo produto (a
+     *                     quantidade soma ao produto mestre, na linha deste fornecedor) ou {@code false} se é um
+     *                     produto diferente (é criado à parte, com o nome do fornecedor). Sem decisão, é o mesmo produto.
+     * @return o número de linhas que deram entrada
+     * @throws com.hotel4you.hotel4you.Model.ConversaoEmFaltaException se uma linha vier em caixas sem
+     *                                  conversão conhecida; nada é guardado
+     * @throws IllegalArgumentException se alguma linha for inválida; nada é guardado
+     * @throws SecurityException        se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException     se não for possível guardar
+     */
+    public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes,
+                          Map<String, Boolean> consumiveis, Map<String, Boolean> mesmoProduto) {
         exigirStock();
         Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
         encomenda.validarValores();
         Fornecedor fornecedor = criarFornecedor(encomenda.fornecedor());
-        List<MovimentoStock> entradas = criarEntradas(encomenda.linhas(), chavesPorNome(conversoes),
-                chavesPorNome(consumiveis));
+        List<MovimentoStock> entradas = criarEntradas(fornecedor, encomenda.linhas(), chavesPorNome(conversoes),
+                chavesPorNome(consumiveis), chavesPorNome(mesmoProduto));
         try {
             stockDAO.registarEntrada(fornecedor, encomenda, entradas);
         } catch (DAOException e) {
@@ -140,17 +171,88 @@ public class GestaoStockController {
      * @throws AcessoDadosException se não for possível ler o stock
      */
     public List<String> consultarProdutosNovos(EncomendaFornecedor encomenda) {
+        return consultarProdutosNovos(encomenda, Map.of());
+    }
+
+    /**
+     * Igual a {@link #consultarProdutosNovos(EncomendaFornecedor)}, tendo em conta a decisão sobre os produtos
+     * coincidentes (S9-06): um produto que se decidiu ser diferente vai ser criado à parte, por isso também precisa
+     * da indicação de consumível.
+     *
+     * @param encomenda    encomenda lida de um ficheiro válido
+     * @param mesmoProduto para cada produto coincidente, pela descrição, {@code true} se é o mesmo produto
+     * @return as descrições (as do ficheiro) dos produtos que vão ser criados, pela ordem do ficheiro e sem repetições
+     * @throws SecurityException    se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException se não for possível ler o stock
+     */
+    public List<String> consultarProdutosNovos(EncomendaFornecedor encomenda, Map<String, Boolean> mesmoProduto) {
         exigirStock();
         Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
+        Fornecedor fornecedor = criarFornecedor(encomenda.fornecedor());
+        Map<String, Boolean> decisoes = chavesPorNome(mesmoProduto);
         Map<String, Artigo> emStock = artigosEmStock();
         Map<String, String> novos = new LinkedHashMap<>();
         for (LinhaEncomenda linha : encomenda.linhas()) {
             String chave = chave(linha.descricao());
-            if (!emStock.containsKey(chave)) {
+            String chaveEfetiva = chave(nomeEfetivo(linha.descricao(), fornecedor, emStock.get(chave), decisoes.get(chave)));
+            if (!emStock.containsKey(chaveEfetiva)) {
                 novos.putIfAbsent(chave, linha.descricao().trim());
             }
         }
         return List.copyOf(novos.values());
+    }
+
+    /**
+     * Os produtos de uma encomenda que têm o mesmo nome de um produto que já está em stock, mas só de outros
+     * fornecedores (S9-06). Nada é apagado nem substituído: quem aprova o ficheiro decide, para cada um, se é o
+     * mesmo produto (produto mestre) ou um produto diferente.
+     *
+     * @param encomenda encomenda lida de um ficheiro válido
+     * @return os produtos coincidentes, pela ordem do ficheiro e sem repetições (vazio se não há nenhum)
+     * @throws SecurityException    se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException se não for possível ler o stock
+     */
+    public List<ProdutoCoincidente> consultarProdutosCoincidentes(EncomendaFornecedor encomenda) {
+        exigirStock();
+        Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
+        String fornecedor = encomenda.fornecedor().identificador();
+        Map<String, Artigo> emStock = artigosEmStock();
+        Map<String, ProdutoCoincidente> coincidentes = new LinkedHashMap<>();
+        for (LinhaEncomenda linha : encomenda.linhas()) {
+            String chave = chave(linha.descricao());
+            Artigo existente = emStock.get(chave);
+            if (existente != null && !coincidentes.containsKey(chave) && soDeOutrosFornecedores(existente, fornecedor)) {
+                List<String> nomes = new ArrayList<>();
+                for (StockFornecedor stock : existente.getStockPorFornecedor()) {
+                    nomes.add(stock.fornecedor().getNome());
+                }
+                coincidentes.put(chave, new ProdutoCoincidente(linha.descricao().trim(), nomes));
+            }
+        }
+        return List.copyOf(coincidentes.values());
+    }
+
+    /**
+     * Histórico de movimentos de um produto (S9-08): entradas, saídas, consumos e devoluções, do mais recente para
+     * o mais antigo, cada um com a data, a quantidade e a reserva ou o quarto.
+     *
+     * @param idArtigo identificador do produto; {@code null} (nenhum produto selecionado) dá sempre uma lista vazia
+     * @return os movimentos só desse produto
+     * @throws IllegalArgumentException se o produto não existir
+     * @throws SecurityException        se o utilizador não for rececionista nem gestor
+     * @throws AcessoDadosException     se não for possível ler
+     */
+    public List<MovimentoStock> consultarMovimentos(Integer idArtigo) {
+        exigirStock();
+        if (idArtigo == null) {
+            return List.of();
+        }
+        procurarArtigo(idArtigo);
+        try {
+            return stockDAO.listarMovimentos(idArtigo);
+        } catch (DAOException e) {
+            throw new AcessoDadosException(e.getMessage(), e);
+        }
     }
 
     /**
@@ -282,8 +384,9 @@ public class GestaoStockController {
      * Uma entrada por linha, já na unidade principal do produto (S7-02). A conversão de caixas vem do
      * ficheiro, das conversões definidas agora ou da que o produto já tem (ver {@link ConversaoUnidades}).
      */
-    private List<MovimentoStock> criarEntradas(List<LinhaEncomenda> linhas, Map<String, Integer> conversoes,
-                                               Map<String, Boolean> consumiveis) {
+    private List<MovimentoStock> criarEntradas(Fornecedor fornecedor, List<LinhaEncomenda> linhas,
+                                               Map<String, Integer> conversoes, Map<String, Boolean> consumiveis,
+                                               Map<String, Boolean> mesmoProduto) {
         Map<String, Artigo> emStock = artigosEmStock();
         Map<String, String> unidades = new HashMap<>();
         emStock.forEach((chave, artigo) -> unidades.put(chave, artigo.getUnidade()));
@@ -297,14 +400,18 @@ public class GestaoStockController {
                 throw new IllegalArgumentException(prefixo + "a quantidade tem de ser pelo menos 1.");
             }
             limitar(nome, MAX_NOME, prefixo + "a descrição do produto");
-            Artigo existente = emStock.get(chave);
+            // S9-06: se for decidido que é um produto diferente, é outro produto (com o nome do fornecedor).
+            String nomeProduto = nomeEfetivo(nome, fornecedor, emStock.get(chave), mesmoProduto.get(chave));
+            String chaveProduto = chave(nomeProduto);
+            limitar(nomeProduto, MAX_NOME, prefixo + "a descrição do produto com o nome do fornecedor");
+            Artigo existente = emStock.get(chaveProduto);
             Integer conversao = ConversaoUnidades.escolherConversao(linha, conversoes.get(chave),
                     existente == null ? null : existente.getUnidadesPorCaixa());
             String unidade = ConversaoUnidades.unidadePrincipal(linha);
             int quantidade = ConversaoUnidades.quantidadeNaUnidadePrincipal(linha, conversao);
             limitar(unidade, MAX_UNIDADE, prefixo + "a unidade");
-            exigirMesmaUnidade(unidades, chave, unidade, prefixo + "'" + nome.trim() + "'");
-            Artigo pedido = new Artigo(0, nome, unidade, 0);
+            exigirMesmaUnidade(unidades, chaveProduto, unidade, prefixo + "'" + nomeProduto.trim() + "'");
+            Artigo pedido = new Artigo(0, nomeProduto, unidade, 0);
             pedido.setConsumivel(existente == null && Boolean.TRUE.equals(consumiveis.get(chave)));   // S8-05
             if (conversao != null) {
                 pedido.definirConversaoCaixa(conversao);
@@ -312,6 +419,29 @@ public class GestaoStockController {
             entradas.add(new MovimentoStock(TipoMovimento.ENTRADA, quantidade, agora, utilizadorAtual(), pedido));
         }
         return entradas;
+    }
+
+    /**
+     * O nome com que o produto da linha dá entrada (S9-06): o da linha, ou, se o produto coincide com o de outros
+     * fornecedores e se decidiu que é um produto diferente, o da linha com o nome do fornecedor.
+     */
+    private static String nomeEfetivo(String descricao, Fornecedor fornecedor, Artigo existente, Boolean mesmoProduto) {
+        boolean diferente = Boolean.FALSE.equals(mesmoProduto) && existente != null
+                && soDeOutrosFornecedores(existente, fornecedor.getIdentificador());
+        return diferente ? descricao.trim() + " (" + fornecedor.getNome().trim() + ")" : descricao;
+    }
+
+    /** {@code true} se o produto já tem stock de fornecedores e nenhum é o do identificador indicado. */
+    private static boolean soDeOutrosFornecedores(Artigo artigo, String identificadorFornecedor) {
+        if (artigo.getStockPorFornecedor().isEmpty()) {
+            return false;
+        }
+        for (StockFornecedor stock : artigo.getStockPorFornecedor()) {
+            if (stock.fornecedor().getIdentificador().trim().equalsIgnoreCase(identificadorFornecedor.trim())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Não se somam unidades diferentes no mesmo produto (nem com um produto antigo ainda em caixas). */

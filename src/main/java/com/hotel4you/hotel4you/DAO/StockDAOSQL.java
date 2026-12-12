@@ -4,6 +4,7 @@ import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.Fornecedor;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
+import com.hotel4you.hotel4you.Model.StockFornecedor;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.LinhaEncomenda;
@@ -18,7 +19,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -33,6 +36,10 @@ import java.util.Optional;
  * <p>
  * S7-02: a coluna {@code dbo.Artigo.UnidadesPorCaixa} guarda a conversão de caixa para a unidade principal
  * (ver {@code EsquemaDB_S7_unidades_conversao.sql}).
+ * <p>
+ * S9-06: a tabela {@code dbo.ArtigoFornecedor} guarda a quantidade, o preço e a taxa de cada fornecedor de um
+ * produto (produto mestre); S9-08: {@code dbo.MovimentoStock.IdReserva} liga os consumos e as devoluções à
+ * reserva (ver {@code EsquemaDB_S9_stock_fornecedor_historico.sql}).
  */
 public class StockDAOSQL implements StockDAO {
 
@@ -53,7 +60,8 @@ public class StockDAOSQL implements StockDAO {
                     + "WHERE IdArtigo = ? AND Unidade = 'cx'";
     /** Tabelas com quantidades do artigo que passam de caixas para unidades na conversão (S7-02). */
     private static final String[] TABELAS_COM_QUANTIDADE = {
-            "QuartoProduto", "ConfigTipoQuarto_Produto", "ReservaProduto", "ServicoProduto", "MovimentoStock"};
+            "QuartoProduto", "ConfigTipoQuarto_Produto", "ReservaProduto", "ServicoProduto", "MovimentoStock",
+            "ArtigoFornecedor"};
     private static final String SQL_ATUALIZAR_ARTIGO =
             "UPDATE dbo.Artigo SET QuantidadeAtual = ?, IdFornecedor = ? WHERE IdArtigo = ?";
     /** Como o anterior, mas guarda também o último preço unitário, a unidade do preço e a taxa do artigo. */
@@ -68,8 +76,30 @@ public class StockDAOSQL implements StockDAO {
                     + "QuantidadeCaixas, QuantidadeUnidades, PrecoUnitario, UnidadePreco, TaxaPercent, "
                     + "ValorSemTaxa, ValorTaxa, TotalLinha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     private static final String SQL_INSERIR_MOVIMENTO =
-            "INSERT INTO dbo.MovimentoStock (IdArtigo, IdUtilizador, Tipo, Quantidade, DataHora, Justificacao) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)";
+            "INSERT INTO dbo.MovimentoStock (IdArtigo, IdUtilizador, Tipo, Quantidade, DataHora, Justificacao, IdReserva) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+    /** S9-06: soma a entrada à quantidade do fornecedor neste produto (sem mexer no preço). */
+    private static final String SQL_SOMAR_STOCK_FORNECEDOR =
+            "UPDATE dbo.ArtigoFornecedor SET Quantidade = Quantidade + ?, UltimaEntrada = ? "
+                    + "WHERE IdArtigo = ? AND IdFornecedor = ?";
+    /** Como o anterior, mas guarda também o último preço e a taxa deste fornecedor. */
+    private static final String SQL_SOMAR_STOCK_FORNECEDOR_COM_PRECO =
+            "UPDATE dbo.ArtigoFornecedor SET Quantidade = Quantidade + ?, UltimaEntrada = ?, PrecoUnitario = ?, "
+                    + "UnidadePreco = ?, TaxaPercent = ? WHERE IdArtigo = ? AND IdFornecedor = ?";
+    private static final String SQL_INSERIR_STOCK_FORNECEDOR =
+            "INSERT INTO dbo.ArtigoFornecedor (IdArtigo, IdFornecedor, Quantidade, UltimaEntrada, PrecoUnitario, "
+                    + "UnidadePreco, TaxaPercent) VALUES (?, ?, ?, ?, ?, ?, ?)";
+    /** Os fornecedores com stock do produto, da entrada mais antiga para a mais recente (o desconto sai primeiro dos mais antigos). */
+    private static final String SQL_FORNECEDORES_COM_STOCK =
+            "SELECT IdFornecedor, Quantidade FROM dbo.ArtigoFornecedor WHERE IdArtigo = ? AND Quantidade > 0 "
+                    + "ORDER BY UltimaEntrada, IdFornecedor";
+    private static final String SQL_DESCONTAR_STOCK_FORNECEDOR =
+            "UPDATE dbo.ArtigoFornecedor SET Quantidade = Quantidade - ? WHERE IdArtigo = ? AND IdFornecedor = ?";
+    private static final String SQL_LISTAR_STOCK_FORNECEDORES =
+            "SELECT af.IdArtigo, af.Quantidade, af.PrecoUnitario, af.UnidadePreco, af.TaxaPercent, "
+                    + "f.IdFornecedor, f.Nome, f.Nif, f.Contacto "
+                    + "FROM dbo.ArtigoFornecedor af JOIN dbo.Fornecedor f ON f.IdFornecedor = af.IdFornecedor "
+                    + "ORDER BY af.IdArtigo, f.Nome";
     /** Saída: só desconta se o stock real chegar (nunca fica negativo). */
     private static final String SQL_DESCONTAR_SAIDA =
             "UPDATE dbo.Artigo SET QuantidadeAtual = QuantidadeAtual - ? WHERE IdArtigo = ? AND QuantidadeAtual >= ?";
@@ -79,15 +109,23 @@ public class StockDAOSQL implements StockDAO {
                     + "WHERE IdArtigo = ?";
     private static final String SQL_STOCK_DO_ARTIGO =
             "SELECT Nome, QuantidadeAtual FROM dbo.Artigo WHERE IdArtigo = ?";
-    private static final String SQL_LISTAR_SAIDAS =
-            "SELECT m.Tipo, m.Quantidade, m.DataHora, m.Justificacao, "
+    /** Movimentos de stock com o artigo, o utilizador e, S9-08, a reserva e o quarto (quando há). */
+    private static final String SQL_MOVIMENTOS =
+            "SELECT m.Tipo, m.Quantidade, m.DataHora, m.Justificacao, m.IdReserva, q.Numero AS NumeroQuarto, "
                     + "a.IdArtigo, a.Nome AS NomeArtigo, a.Unidade, a.QuantidadeAtual, a.Consumivel, "
                     + "u.IdUtilizador, u.Username, u.PasswordHash, u.Nome AS NomeUtilizador, u.Perfil, u.Ativo "
                     + "FROM dbo.MovimentoStock m "
                     + "JOIN dbo.Artigo a ON a.IdArtigo = m.IdArtigo "
                     + "JOIN dbo.Utilizador u ON u.IdUtilizador = m.IdUtilizador "
-                    + "WHERE m.Tipo IN ('SAIDA', 'UTILIZACAO') "
-                    + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
+                    + "LEFT JOIN dbo.Reserva r ON r.IdReserva = m.IdReserva "
+                    + "LEFT JOIN dbo.Quarto q ON q.IdQuarto = r.IdQuarto ";
+    private static final String SQL_LISTAR_SAIDAS = SQL_MOVIMENTOS
+            + "WHERE m.Tipo IN ('SAIDA', 'UTILIZACAO') "
+            + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
+    /** S9-08: todos os movimentos de um só produto. */
+    private static final String SQL_LISTAR_MOVIMENTOS_ARTIGO = SQL_MOVIMENTOS
+            + "WHERE m.IdArtigo = ? "
+            + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
     /**
      * Quantidade do artigo {@code a} em uso nas reservas com check-in (S7-01): o stock só baixa no
      * check-in, por isso as pendentes ainda não usam stock; as canceladas e as que já fizeram
@@ -118,9 +156,10 @@ public class StockDAOSQL implements StockDAO {
                 guardarFornecedor(conn, fornecedor);
                 int idEncomenda = encomenda == null || entradas.isEmpty() ? 0
                         : guardarEncomenda(conn, fornecedor, encomenda, entradas.get(0));
+                String origem = descreverOrigem(fornecedor, encomenda);
                 for (int i = 0; i < entradas.size(); i++) {
                     LinhaEncomenda linha = encomenda == null ? null : encomenda.linhas().get(i);
-                    registarMovimento(conn, fornecedor, entradas.get(i), idEncomenda, linha);
+                    registarMovimento(conn, fornecedor, entradas.get(i), idEncomenda, linha, origem);
                 }
                 conn.commit();
             } catch (SQLException e) {
@@ -141,6 +180,7 @@ public class StockDAOSQL implements StockDAO {
             while (rs.next()) {
                 artigos.add(mapearArtigo(rs));
             }
+            carregarStockPorFornecedor(conn, artigos);   // S9-06
             return artigos;
         } catch (SQLException e) {
             throw new DAOException("Não foi possível consultar o stock.", e);
@@ -192,19 +232,28 @@ public class StockDAOSQL implements StockDAO {
              ResultSet rs = ps.executeQuery()) {
             List<MovimentoStock> saidas = new ArrayList<>();
             while (rs.next()) {
-                Artigo artigo = new Artigo(rs.getInt("IdArtigo"), rs.getString("NomeArtigo"),
-                        rs.getString("Unidade"), rs.getInt("QuantidadeAtual"));
-                artigo.setConsumivel(rs.getBoolean("Consumivel"));
-                Utilizador utilizador = new Utilizador(rs.getInt("IdUtilizador"), rs.getString("Username"),
-                        rs.getString("PasswordHash"), rs.getString("NomeUtilizador"),
-                        Perfil.valueOf(rs.getString("Perfil")), rs.getBoolean("Ativo"));
-                saidas.add(new MovimentoStock(TipoMovimento.valueOf(rs.getString("Tipo").trim()),
-                        rs.getInt("Quantidade"), SqlUtil.lerDataHora(rs, "DataHora"), utilizador, artigo,
-                        rs.getString("Justificacao")));
+                saidas.add(mapearMovimento(rs));
             }
             return saidas;
         } catch (SQLException e) {
             throw new DAOException("Não foi possível consultar o histórico de saídas.", e);
+        }
+    }
+
+    @Override
+    public List<MovimentoStock> listarMovimentos(int idArtigo) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(SQL_LISTAR_MOVIMENTOS_ARTIGO)) {
+            ps.setInt(1, idArtigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<MovimentoStock> movimentos = new ArrayList<>();
+                while (rs.next()) {
+                    movimentos.add(mapearMovimento(rs));
+                }
+                return movimentos;
+            }
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar o histórico de movimentos do produto.", e);
         }
     }
 
@@ -266,6 +315,9 @@ public class StockDAOSQL implements StockDAO {
 
     /** Desconta a saída ou o consumo ao stock real; uma saída sem stock suficiente lança DAOException. */
     private static void descontar(Connection conn, MovimentoStock saida) throws SQLException {
+        if (!saida.getTipo().alteraStock()) {
+            return;   // S9-08: a devolução só fica no histórico
+        }
         int id = saida.getArtigo().getId();
         int quantidade = saida.getQuantidade();
         int linhas;
@@ -283,6 +335,7 @@ public class StockDAOSQL implements StockDAO {
             });
         }
         if (linhas == 1) {
+            descontarFornecedores(conn, id, quantidade);
             return;
         }
         try (PreparedStatement ps = conn.prepareStatement(SQL_STOCK_DO_ARTIGO)) {
@@ -298,13 +351,20 @@ public class StockDAOSQL implements StockDAO {
     }
 
     private static void inserirMovimento(Connection conn, int idArtigo, MovimentoStock movimento) throws SQLException {
+        inserirMovimento(conn, idArtigo, movimento, movimento.getJustificacao());
+    }
+
+    /** Guarda o movimento com o texto indicado (nas entradas, a encomenda e o fornecedor) e a reserva, se houver (S9-08). */
+    private static void inserirMovimento(Connection conn, int idArtigo, MovimentoStock movimento,
+                                         String justificacao) throws SQLException {
         SqlUtil.executar(conn, SQL_INSERIR_MOVIMENTO, ps -> {
             ps.setInt(1, idArtigo);
             ps.setInt(2, movimento.getUtilizador().getId());
             ps.setString(3, movimento.getTipo().name());
             ps.setInt(4, movimento.getQuantidade());
             SqlUtil.definirDataHora(ps, 5, movimento.getDataHora());
-            ps.setString(6, movimento.getJustificacao());
+            ps.setString(6, justificacao);
+            definirInteiroOuNulo(ps, 7, movimento.getIdReserva());
         });
     }
 
@@ -349,7 +409,7 @@ public class StockDAOSQL implements StockDAO {
      * guarda o preço e a taxa no artigo e a linha em {@code dbo.EncomendaLinha}.
      */
     private static void registarMovimento(Connection conn, Fornecedor fornecedor, MovimentoStock entrada,
-                                          int idEncomenda, LinhaEncomenda linha) throws SQLException {
+                                          int idEncomenda, LinhaEncomenda linha, String origem) throws SQLException {
         Artigo pedido = entrada.getArtigo();
         Artigo guardado = procurarArtigo(conn, pedido.getNome()).orElse(null);
         if (guardado == null) {
@@ -386,11 +446,133 @@ public class StockDAOSQL implements StockDAO {
                 ps.setInt(2, atualizado.getId());
             });
         }
-        inserirMovimento(conn, atualizado.getId(), entrada);
+        registarStockDoFornecedor(conn, fornecedor, atualizado.getId(), entrada, linha);   // S9-06
+        inserirMovimento(conn, atualizado.getId(), entrada, origem);
         if (linha != null) {
             guardarLinha(conn, idEncomenda, atualizado.getId(), pedido.getUnidade(), entrada.getQuantidade(), linha);
         }
         pedido.setId(atualizado.getId());
+    }
+
+    /** Texto da entrada no histórico do produto (S9-08), por exemplo "Encomenda 123 - Fornecedor A". */
+    private static String descreverOrigem(Fornecedor fornecedor, EncomendaFornecedor encomenda) {
+        String texto = encomenda == null ? "Entrada de " + fornecedor.getNome()
+                : "Encomenda " + encomenda.numero() + " - " + fornecedor.getNome();
+        return texto.length() > MovimentoStock.MAX_JUSTIFICACAO
+                ? texto.substring(0, MovimentoStock.MAX_JUSTIFICACAO) : texto;
+    }
+
+    /**
+     * S9-06: soma a entrada à quantidade que este fornecedor tem do produto (criando a linha do fornecedor se for
+     * a primeira vez). Outros fornecedores do mesmo produto não são tocados, por isso a origem do stock não se perde.
+     */
+    private static void registarStockDoFornecedor(Connection conn, Fornecedor fornecedor, int idArtigo,
+                                                  MovimentoStock entrada, LinhaEncomenda linha) throws SQLException {
+        int quantidade = entrada.getQuantidade();
+        int atualizadas;
+        if (linha == null) {
+            atualizadas = SqlUtil.executar(conn, SQL_SOMAR_STOCK_FORNECEDOR, ps -> {
+                ps.setInt(1, quantidade);
+                SqlUtil.definirDataHora(ps, 2, entrada.getDataHora());
+                ps.setInt(3, idArtigo);
+                ps.setInt(4, fornecedor.getId());
+            });
+        } else {
+            atualizadas = SqlUtil.executar(conn, SQL_SOMAR_STOCK_FORNECEDOR_COM_PRECO, ps -> {
+                ps.setInt(1, quantidade);
+                SqlUtil.definirDataHora(ps, 2, entrada.getDataHora());
+                ps.setBigDecimal(3, linha.precoUnitario().preco().valor());
+                ps.setString(4, linha.precoUnitario().unidade().getAbreviatura());
+                ps.setInt(5, linha.imposto().percentagem());
+                ps.setInt(6, idArtigo);
+                ps.setInt(7, fornecedor.getId());
+            });
+        }
+        if (atualizadas > 0) {
+            return;
+        }
+        SqlUtil.executar(conn, SQL_INSERIR_STOCK_FORNECEDOR, ps -> {
+            ps.setInt(1, idArtigo);
+            ps.setInt(2, fornecedor.getId());
+            ps.setInt(3, quantidade);
+            SqlUtil.definirDataHora(ps, 4, entrada.getDataHora());
+            if (linha == null) {
+                ps.setNull(5, Types.DECIMAL);
+                ps.setNull(6, Types.NVARCHAR);
+                ps.setNull(7, Types.TINYINT);
+            } else {
+                ps.setBigDecimal(5, linha.precoUnitario().preco().valor());
+                ps.setString(6, linha.precoUnitario().unidade().getAbreviatura());
+                ps.setInt(7, linha.imposto().percentagem());
+            }
+        });
+    }
+
+    /**
+     * S9-06: uma saída ou um consumo desconta o stock aos fornecedores do produto, primeiro aos que têm a entrada
+     * mais antiga. O que não estiver atribuído a nenhum fornecedor (stock antigo sem fornecedor) não desconta a ninguém.
+     */
+    private static void descontarFornecedores(Connection conn, int idArtigo, int quantidade) throws SQLException {
+        List<int[]> fornecedores = new ArrayList<>();   // {idFornecedor, quantidade}
+        try (PreparedStatement ps = conn.prepareStatement(SQL_FORNECEDORES_COM_STOCK)) {
+            ps.setInt(1, idArtigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    fornecedores.add(new int[]{rs.getInt("IdFornecedor"), rs.getInt("Quantidade")});
+                }
+            }
+        }
+        int porDescontar = quantidade;
+        for (int[] fornecedor : fornecedores) {
+            if (porDescontar <= 0) {
+                return;
+            }
+            int descontar = Math.min(porDescontar, fornecedor[1]);
+            SqlUtil.executar(conn, SQL_DESCONTAR_STOCK_FORNECEDOR, ps -> {
+                ps.setInt(1, descontar);
+                ps.setInt(2, idArtigo);
+                ps.setInt(3, fornecedor[0]);
+            });
+            porDescontar -= descontar;
+        }
+    }
+
+    /** S9-06: junta a cada artigo a quantidade, o preço e a taxa de cada fornecedor. */
+    private static void carregarStockPorFornecedor(Connection conn, List<Artigo> artigos) throws SQLException {
+        Map<Integer, List<StockFornecedor>> porArtigo = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(SQL_LISTAR_STOCK_FORNECEDORES);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                Fornecedor fornecedor = new Fornecedor(rs.getInt("IdFornecedor"), rs.getString("Nome"),
+                        rs.getString("Nif"), rs.getString("Contacto"));
+                BigDecimal preco = rs.getBigDecimal("PrecoUnitario");
+                int taxa = rs.getInt("TaxaPercent");
+                boolean semTaxa = rs.wasNull();
+                porArtigo.computeIfAbsent(rs.getInt("IdArtigo"), id -> new ArrayList<>())
+                        .add(new StockFornecedor(fornecedor, rs.getInt("Quantidade"), preco,
+                                rs.getString("UnidadePreco"), semTaxa ? null : taxa));
+            }
+        }
+        for (Artigo artigo : artigos) {
+            artigo.setStockPorFornecedor(porArtigo.get(artigo.getId()));
+        }
+    }
+
+    /** Lê um movimento das consultas {@link #SQL_MOVIMENTOS}, com a reserva e o quarto quando existem (S9-08). */
+    private static MovimentoStock mapearMovimento(ResultSet rs) throws SQLException {
+        Artigo artigo = new Artigo(rs.getInt("IdArtigo"), rs.getString("NomeArtigo"),
+                rs.getString("Unidade"), rs.getInt("QuantidadeAtual"));
+        artigo.setConsumivel(rs.getBoolean("Consumivel"));
+        Utilizador utilizador = new Utilizador(rs.getInt("IdUtilizador"), rs.getString("Username"),
+                rs.getString("PasswordHash"), rs.getString("NomeUtilizador"),
+                Perfil.valueOf(rs.getString("Perfil")), rs.getBoolean("Ativo"));
+        int idReserva = rs.getInt("IdReserva");
+        boolean semReserva = rs.wasNull();
+        int numeroQuarto = rs.getInt("NumeroQuarto");
+        boolean semQuarto = rs.wasNull();
+        return new MovimentoStock(TipoMovimento.valueOf(rs.getString("Tipo").trim()),
+                rs.getInt("Quantidade"), SqlUtil.lerDataHora(rs, "DataHora"), utilizador, artigo,
+                rs.getString("Justificacao"), semReserva ? null : idReserva, semQuarto ? null : numeroQuarto);
     }
 
     /** Guarda a linha da encomenda com os valores calculados (valor sem taxa, taxa e total da linha). */

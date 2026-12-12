@@ -284,21 +284,52 @@ public class Reserva {
         Objects.requireNonNull(stock, "O stock é obrigatório.");
         Objects.requireNonNull(quem, "O utilizador é obrigatório.");
         fazerCheckOut(quando);
-        return reporStock(quando, stock, quem, "Consumo na reserva n.º ");
+        return reporStock(quando, stock, quem, "Consumo na reserva n.º ", false);
+    }
+
+    /**
+     * Igual a {@link #fazerCheckOut(LocalDateTime, List, Utilizador)}, mas devolve também a devolução dos
+     * produtos não consumíveis (S9-08), para o histórico de cada produto mostrar onde foi usado e devolvido.
+     * Cada movimento fica ligado a esta reserva e ao seu quarto.
+     *
+     * @param quando momento do check-out
+     * @param stock  produtos do stock (lidos agora do DAO); ficam com a reposição feita
+     * @param quem   utilizador que faz o check-out (fica nos movimentos)
+     * @return os movimentos do check-out: {@code UTILIZACAO} dos consumíveis (saem do stock real) e
+     *         {@code DEVOLUCAO} dos outros (voltam ao disponível; o stock real não muda); vazio se não houver produtos
+     * @throws IllegalStateException se o check-in ainda não foi feito
+     */
+    public List<MovimentoStock> fazerCheckOutComDevolucoes(LocalDateTime quando, List<Artigo> stock, Utilizador quem) {
+        Objects.requireNonNull(stock, "O stock é obrigatório.");
+        Objects.requireNonNull(quem, "O utilizador é obrigatório.");
+        fazerCheckOut(quando);
+        return reporStock(quando, stock, quem, "Consumo na reserva n.º ", true);
     }
 
     /**
      * Os produtos da reserva deixam de estar em uso: os não consumíveis voltam ao stock disponível e os
-     * consumíveis saem do stock real, cada um com o seu movimento de utilização.
+     * consumíveis saem do stock real, cada um com o seu movimento de utilização. Os movimentos ficam ligados a
+     * esta reserva e ao quarto (S9-08).
+     *
+     * @param incluirDevolucoes se {@code true}, os não consumíveis ficam também com um movimento de devolução
+     *                          (S9-08), que não muda o stock real
      */
     private List<MovimentoStock> reporStock(LocalDateTime quando, List<Artigo> stock, Utilizador quem,
-                                            String justificacao) {
+                                            String justificacao, boolean incluirDevolucoes) {
         List<MovimentoStock> consumidos = new ArrayList<>();
         for (ProdutoReserva produto : produtos) {
             Artigo artigo = procurarNoStockOuNulo(stock, produto.getArtigo().getId());
-            if (artigo != null && artigo.reporNoCheckOut(produto.getQuantidade())) {
+            if (artigo == null) {
+                continue;
+            }
+            if (artigo.reporNoCheckOut(produto.getQuantidade())) {
                 consumidos.add(new MovimentoStock(TipoMovimento.UTILIZACAO, produto.getQuantidade(), quando, quem,
-                        artigo, justificacao + id + " (quarto " + quarto.getNumero() + ")"));
+                        artigo, justificacao + id + " (quarto " + quarto.getNumero() + ")",
+                        id, quarto.getNumero()));
+            } else if (incluirDevolucoes) {
+                consumidos.add(new MovimentoStock(TipoMovimento.DEVOLUCAO, produto.getQuantidade(), quando, quem,
+                        artigo, "Devolvido no check-out da reserva n.º " + id + " (quarto " + quarto.getNumero() + ")",
+                        id, quarto.getNumero()));
             }
         }
         return consumidos;
@@ -336,7 +367,7 @@ public class Reserva {
             cancelar();
             return List.of();
         }
-        List<MovimentoStock> consumidos = reporStock(quando, stock, quem, "Consumo na reserva cancelada n.º ");
+        List<MovimentoStock> consumidos = reporStock(quando, stock, quem, "Consumo na reserva cancelada n.º ", false);
         this.estado = EstadoReserva.CANCELADA;
         if (cartao != null) {
             cartao.desativar();
