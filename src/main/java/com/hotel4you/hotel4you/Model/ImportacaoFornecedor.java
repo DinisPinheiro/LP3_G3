@@ -1,10 +1,17 @@
 package com.hotel4you.hotel4you.Model;
 
+import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
+import com.hotel4you.hotel4you.Model.encomenda.LinhaEncomenda;
+import com.hotel4you.hotel4you.Model.encomenda.TotaisEncomenda;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
 import com.hotel4you.hotel4you.Model.enums.FormatoFicheiro;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -22,7 +29,13 @@ public class ImportacaoFornecedor {
     private final String nomeFicheiro;
     private final FormatoFicheiro formato;
     private final String numeroEncomenda;
-    private final byte[] conteudo;
+    // Cabeçalho lido do ficheiro (vazio nas importações antigas)
+    private LocalDate dataEncomenda;
+    private String moeda;
+    private BigDecimal totalLinhas;
+    private BigDecimal totalTaxas;
+    private BigDecimal totalComTaxas;
+    private List<LinhaImportacao> linhas = new ArrayList<>();
     private final LocalDateTime dataImportacao;
     private EstadoImportacao estado;
     private int idDecisor;
@@ -34,13 +47,12 @@ public class ImportacaoFornecedor {
      * @param fornecedor      fornecedor que enviou o ficheiro
      * @param nomeFicheiro    nome do ficheiro enviado
      * @param numeroEncomenda número da encomenda lido do XML
-     * @param conteudo        bytes do ficheiro XML
      * @param dataImportacao  data e hora do envio
      * @throws IllegalArgumentException se faltar o nome do ficheiro, o número da encomenda ou o conteúdo
      */
     public ImportacaoFornecedor(Fornecedor fornecedor, String nomeFicheiro, String numeroEncomenda,
-                                byte[] conteudo, LocalDateTime dataImportacao) {
-        this(fornecedor, nomeFicheiro, FormatoFicheiro.XML, numeroEncomenda, conteudo, dataImportacao);
+                                LocalDateTime dataImportacao) {
+        this(fornecedor, nomeFicheiro, FormatoFicheiro.XML, numeroEncomenda, dataImportacao);
     }
 
     /**
@@ -50,13 +62,12 @@ public class ImportacaoFornecedor {
      * @param nomeFicheiro    nome do ficheiro enviado
      * @param formato         formato do ficheiro (XML ou JSON)
      * @param numeroEncomenda número da encomenda lido do ficheiro
-     * @param conteudo        bytes do ficheiro
      * @param dataImportacao  data e hora do envio
      * @throws IllegalArgumentException se faltar o nome do ficheiro, o número da encomenda ou o conteúdo
      */
     public ImportacaoFornecedor(Fornecedor fornecedor, String nomeFicheiro, FormatoFicheiro formato,
-                                String numeroEncomenda, byte[] conteudo, LocalDateTime dataImportacao) {
-        this(0, fornecedor, nomeFicheiro, formato, numeroEncomenda, conteudo, dataImportacao,
+                                String numeroEncomenda, LocalDateTime dataImportacao) {
+        this(0, fornecedor, nomeFicheiro, formato, numeroEncomenda, dataImportacao,
                 EstadoImportacao.PENDENTE, 0, null);
     }
 
@@ -67,7 +78,6 @@ public class ImportacaoFornecedor {
      * @param fornecedor      fornecedor que enviou o ficheiro
      * @param nomeFicheiro    nome do ficheiro enviado
      * @param numeroEncomenda número da encomenda
-     * @param conteudo        bytes do ficheiro XML
      * @param dataImportacao  data e hora do envio
      * @param estado          estado atual
      * @param idDecisor       id de quem aprovou ou rejeitou (0 se ainda está pendente)
@@ -75,9 +85,9 @@ public class ImportacaoFornecedor {
      * @throws IllegalArgumentException se faltar algum dado obrigatório
      */
     public ImportacaoFornecedor(int id, Fornecedor fornecedor, String nomeFicheiro, String numeroEncomenda,
-                                byte[] conteudo, LocalDateTime dataImportacao, EstadoImportacao estado,
+                                LocalDateTime dataImportacao, EstadoImportacao estado,
                                 int idDecisor, LocalDateTime dataDecisao) {
-        this(id, fornecedor, nomeFicheiro, FormatoFicheiro.XML, numeroEncomenda, conteudo, dataImportacao,
+        this(id, fornecedor, nomeFicheiro, FormatoFicheiro.XML, numeroEncomenda, dataImportacao,
                 estado, idDecisor, dataDecisao);
     }
 
@@ -89,7 +99,6 @@ public class ImportacaoFornecedor {
      * @param nomeFicheiro    nome do ficheiro enviado
      * @param formato         formato do ficheiro (XML ou JSON)
      * @param numeroEncomenda número da encomenda
-     * @param conteudo        bytes do ficheiro
      * @param dataImportacao  data e hora do envio
      * @param estado          estado atual
      * @param idDecisor       id de quem aprovou ou rejeitou (0 se ainda está pendente)
@@ -97,17 +106,13 @@ public class ImportacaoFornecedor {
      * @throws IllegalArgumentException se faltar algum dado obrigatório
      */
     public ImportacaoFornecedor(int id, Fornecedor fornecedor, String nomeFicheiro, FormatoFicheiro formato,
-                                String numeroEncomenda, byte[] conteudo, LocalDateTime dataImportacao,
+                                String numeroEncomenda, LocalDateTime dataImportacao,
                                 EstadoImportacao estado, int idDecisor, LocalDateTime dataDecisao) {
         this.id = id;
         this.fornecedor = Objects.requireNonNull(fornecedor, "O fornecedor é obrigatório.");
         this.nomeFicheiro = exigirTexto(nomeFicheiro, "O nome do ficheiro");
         this.formato = Objects.requireNonNull(formato, "O formato do ficheiro é obrigatório.");
         this.numeroEncomenda = exigirTexto(numeroEncomenda, "O número da encomenda");
-        if (conteudo == null || conteudo.length == 0) {
-            throw new IllegalArgumentException("O ficheiro está vazio.");
-        }
-        this.conteudo = conteudo.clone();
         this.dataImportacao = Objects.requireNonNull(dataImportacao, "A data de importação é obrigatória.");
         this.estado = Objects.requireNonNull(estado, "O estado é obrigatório.");
         this.idDecisor = idDecisor;
@@ -205,9 +210,50 @@ public class ImportacaoFornecedor {
         return numeroEncomenda;
     }
 
-    /** @return uma cópia dos bytes do ficheiro, no formato indicado por {@link #getFormato()} */
-    public byte[] getConteudo() {
-        return conteudo.clone();
+
+    /** Preenche o cabeçalho e as linhas com o que foi lido do XML ou do JSON. */
+    public void preencher(EncomendaFornecedor encomenda) {
+        TotaisEncomenda totais = encomenda.totais();
+        definirCabecalho(encomenda.data(), totais.moeda(), totais.totalLinhas(), totais.totalTaxas(),
+                totais.totalComTaxas());
+        linhas = new ArrayList<>();
+        for (LinhaEncomenda linha : encomenda.linhas()) {
+            linhas.add(LinhaImportacao.de(linha));
+        }
+    }
+
+    public void definirCabecalho(LocalDate dataEncomenda, String moeda, BigDecimal totalLinhas,
+                                 BigDecimal totalTaxas, BigDecimal totalComTaxas) {
+        this.dataEncomenda = dataEncomenda;
+        this.moeda = moeda;
+        this.totalLinhas = totalLinhas;
+        this.totalTaxas = totalTaxas;
+        this.totalComTaxas = totalComTaxas;
+    }
+
+    public LocalDate getDataEncomenda() {
+        return dataEncomenda;
+    }
+
+    public String getMoeda() {
+        return moeda;
+    }
+
+    public BigDecimal getTotalLinhas() {
+        return totalLinhas;
+    }
+
+    public BigDecimal getTotalTaxas() {
+        return totalTaxas;
+    }
+
+    public BigDecimal getTotalComTaxas() {
+        return totalComTaxas;
+    }
+
+    /** As linhas lidas do ficheiro; só vêm preenchidas no envio (ver {@code ImportacaoDAO.listarLinhas}). */
+    public List<LinhaImportacao> getLinhas() {
+        return linhas;
     }
 
     public LocalDateTime getDataImportacao() {

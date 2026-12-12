@@ -1,5 +1,8 @@
 package com.hotel4you.hotel4you.Controller;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import com.hotel4you.hotel4you.DAO.StockDAOMemoria;
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.DAO.FornecedorDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAOMemoria;
@@ -50,7 +53,7 @@ class ImportacaoFornecedorControllerTest {
         importacoes = new ImportacaoDAOMemoria();
         sessao = new Sessao();
         controller = new ImportacaoFornecedorController(importacoes, fornecedores,
-                new GestaoXsdController(new XsdDAOMemoria(), sessao), sessao);
+                new GestaoXsdController(new XsdDAOMemoria(), sessao), sessao, new PastaImportacoes(pasta.resolve("importacoes")));
         contaProductHero = criarFornecedor("producthero", "ProductHero", "11PT920");
         sessao.iniciar(contaProductHero);
         controller.importarXsd(RecursosDeTeste.xsd());
@@ -321,5 +324,34 @@ class ImportacaoFornecedorControllerTest {
                 .replace("160.51", "160.54"), StandardCharsets.UTF_8);
 
         assertTrue(controller.lerEncomenda(certo).avisos().isEmpty());
+    }
+
+    // ---- Pasta de importações, cabeçalho e linhas -----------------------------------------------------
+
+    @Test
+    void enviarGuardaOFicheiroNaPastaComOCabecalhoEAsLinhas() throws Exception {
+        ImportacaoFornecedor enviada = controller.enviar(recurso("ProductHero.xml"), false);
+
+        Path guardado = pasta.resolve("importacoes").resolve(enviada.getNomeFicheiro());
+        assertTrue(enviada.getNomeFicheiro().startsWith("ProductHero_"));
+        assertArrayEquals(Files.readAllBytes(recurso("ProductHero.xml")), Files.readAllBytes(guardado));
+        assertEquals(controller.lerEncomenda(recurso("ProductHero_encomenda_nova.xml")).linhas().size(),
+                importacoes.listarLinhas(enviada.getId()).size());
+        assertTrue(enviada.getTotalComTaxas().signum() > 0);
+    }
+
+    @Test
+    void gestorDescarregaOFicheiroOriginal() throws Exception {
+        ImportacaoFornecedor enviada = controller.enviar(recurso("ProductHero.xml"), false);
+        sessao.iniciar(Utilizador.novo("gestor", "gestor123", "Gestor", Perfil.GESTOR));
+        AprovacaoImportacoesController aprovacao = new AprovacaoImportacoesController(importacoes,
+                new GestaoStockController(new StockDAOMemoria(), sessao),
+                new GestaoXsdController(new XsdDAOMemoria(), sessao), sessao,
+                new PastaImportacoes(pasta.resolve("importacoes")));
+        Path destino = pasta.resolve("descarregado.xml");
+
+        aprovacao.descarregar(enviada.getId(), destino);
+
+        assertArrayEquals(Files.readAllBytes(recurso("ProductHero.xml")), Files.readAllBytes(destino));
     }
 }

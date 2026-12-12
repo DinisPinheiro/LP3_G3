@@ -10,6 +10,7 @@ import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.FornecedorEncomenda;
 import com.hotel4you.hotel4you.Model.enums.FormatoFicheiro;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
 import com.hotel4you.hotel4you.Utils.XsdEmFaltaException;
 import com.hotel4you.hotel4you.Utils.XsdInvalidoException;
@@ -35,12 +36,11 @@ import java.util.Objects;
  */
 public class ImportacaoFornecedorController {
 
-    private static final int MAX_NOME_FICHEIRO = 260;
-
     private final ImportacaoDAO importacaoDAO;
     private final FornecedorDAO fornecedorDAO;
     private final GestaoXsdController gestaoXsd;
     private final Sessao sessao;
+    private final PastaImportacoes pasta;
 
     /**
      * @param importacaoDAO onde os ficheiros importados são guardados
@@ -49,11 +49,13 @@ public class ImportacaoFornecedorController {
      * @param sessao        sessão com o utilizador autenticado (tem de ser fornecedor)
      */
     public ImportacaoFornecedorController(ImportacaoDAO importacaoDAO, FornecedorDAO fornecedorDAO,
-                                          GestaoXsdController gestaoXsd, Sessao sessao) {
+                                          GestaoXsdController gestaoXsd, Sessao sessao,
+                                          PastaImportacoes pasta) {
         this.importacaoDAO = Objects.requireNonNull(importacaoDAO);
         this.fornecedorDAO = Objects.requireNonNull(fornecedorDAO);
         this.gestaoXsd = Objects.requireNonNull(gestaoXsd);
         this.sessao = Objects.requireNonNull(sessao);
+        this.pasta = Objects.requireNonNull(pasta);
     }
 
     /**
@@ -134,15 +136,19 @@ public class ImportacaoFornecedorController {
         FormatoFicheiro formato = formatoDe(ficheiro);
         byte[] conteudo = lerBytes(ficheiro);
         EncomendaFornecedor encomenda = lerEValidar(conteudo, formato, fornecedor);
-        ValidacaoFornecedor.limitar(ficheiro.getFileName().toString(), MAX_NOME_FICHEIRO, "O nome do ficheiro");
         if (atualizarFicha) {
             validarDadosDoXml(encomenda.fornecedor());
         }
-        ImportacaoFornecedor importacao = new ImportacaoFornecedor(fornecedor, ficheiro.getFileName().toString(),
-                formato, encomenda.numero(), conteudo, LocalDateTime.now());
+        // Primeiro o ficheiro vai para a pasta; a base de dados guarda só o nome, o cabeçalho e as linhas.
+        LocalDateTime agora = LocalDateTime.now();
+        String nomeGuardado = guardarNaPasta(fornecedor, agora, formato, conteudo);
+        ImportacaoFornecedor importacao = new ImportacaoFornecedor(fornecedor, nomeGuardado, formato,
+                encomenda.numero(), agora);
+        importacao.preencher(encomenda);
         try {
             importacaoDAO.inserir(importacao);
         } catch (DAOException e) {
+            apagarDaPasta(nomeGuardado);
             throw new AcessoDadosException(e.getMessage(), e);
         }
         if (atualizarFicha) {
@@ -186,6 +192,25 @@ public class ImportacaoFornecedorController {
             throw new AcessoDadosException(e.getMessage(), e);
         }
         return encomenda;
+    }
+
+    private String guardarNaPasta(Fornecedor fornecedor, LocalDateTime quando, FormatoFicheiro formato,
+                                  byte[] conteudo) {
+        try {
+            return pasta.guardar(fornecedor.getNome(), quando, formato, conteudo);
+        } catch (IOException e) {
+            throw new IllegalStateException("Não foi possível guardar o ficheiro na pasta de importações: "
+                    + e.getMessage(), e);
+        }
+    }
+
+    /** A base de dados não aceitou a importação: o ficheiro não pode ficar na pasta. */
+    private void apagarDaPasta(String nome) {
+        try {
+            pasta.apagar(nome);
+        } catch (IOException e) {
+            System.err.println("Não foi possível apagar o ficheiro " + nome + ": " + e.getMessage());
+        }
     }
 
     private static void validarDadosDoXml(FornecedorEncomenda dados) {

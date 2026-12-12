@@ -1,5 +1,8 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.LinhaImportacao;
+import java.time.LocalDate;
+import java.math.BigDecimal;
 import com.hotel4you.hotel4you.Model.Fornecedor;
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.Utilizador;
@@ -9,23 +12,20 @@ import com.hotel4you.hotel4you.Model.enums.Perfil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Persistência de {@link ImportacaoFornecedor} (S7-04): guardar o ficheiro enviado pelo fornecedor, lê-lo de
- * volta (com o conteúdo) e guardar a decisão de aprovar ou rejeitar, no {@link ImportacaoDAOSQL}.
+ * volta (cabeçalho e linhas) e guardar a decisão de aprovar ou rejeitar, no {@link ImportacaoDAOSQL}.
  */
 class ImportacaoDAOSQLTest extends PersistenciaBase {
 
     private static final LocalDateTime AGORA = LocalDateTime.of(2026, 11, 20, 10, 15, 30);
-    private static final byte[] CONTEUDO = "<encomenda>é</encomenda>".getBytes(StandardCharsets.UTF_8);
 
     private final ImportacaoDAO importacaoDAO = new ImportacaoDAOSQL();
     private Fornecedor fornecedor;
@@ -39,7 +39,7 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
 
     private ImportacaoFornecedor nova(String numero, FormatoFicheiro formato) {
         return new ImportacaoFornecedor(fornecedor, "encomenda" + numero + formato.getExtensao(), formato, numero,
-                CONTEUDO, AGORA);
+                AGORA);
     }
 
     private static void assertMesmaImportacao(ImportacaoFornecedor esperada, ImportacaoFornecedor obtida) {
@@ -50,7 +50,6 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
         assertEquals(esperada.getFormato(), obtida.getFormato());
         assertEquals(esperada.getEstado(), obtida.getEstado());
         assertEquals(esperada.getDataImportacao(), obtida.getDataImportacao());
-        assertArrayEquals(esperada.getConteudo(), obtida.getConteudo());
     }
 
     @Test
@@ -115,7 +114,7 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
         ImportacaoFornecedor outraLeitura = importacaoDAO.procurarPorId(guardada.getId()).orElseThrow();
         ImportacaoFornecedor emConflito = new ImportacaoFornecedor(guardada.getId(), fornecedor,
                 outraLeitura.getNomeFicheiro(), outraLeitura.getFormato(), outraLeitura.getNumeroEncomenda(),
-                CONTEUDO, AGORA, EstadoImportacao.REJEITADO, gestor.getId(), AGORA.plusHours(3));
+                AGORA, EstadoImportacao.REJEITADO, gestor.getId(), AGORA.plusHours(3));
 
         assertThrows(DAOException.class, () -> importacaoDAO.guardarDecisao(emConflito));
         assertEquals(EstadoImportacao.APROVADO,
@@ -125,9 +124,9 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
     @Test
     void listarFiltraPorEstadoEDevolveOsMaisRecentesPrimeiro() {
         ImportacaoFornecedor primeira = importacaoDAO.inserir(new ImportacaoFornecedor(fornecedor, "a.xml",
-                FormatoFicheiro.XML, "E1", CONTEUDO, AGORA));
+                FormatoFicheiro.XML, "E1", AGORA));
         ImportacaoFornecedor segunda = importacaoDAO.inserir(new ImportacaoFornecedor(fornecedor, "b.xml",
-                FormatoFicheiro.XML, "E2", CONTEUDO, AGORA.plusDays(1)));
+                FormatoFicheiro.XML, "E2", AGORA.plusDays(1)));
         primeira.aprovar(gestor, AGORA.plusHours(1));
         importacaoDAO.guardarDecisao(primeira);
 
@@ -146,7 +145,7 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
     void listarDoFornecedorDevolveSoOsFicheirosDesseFornecedor() {
         Fornecedor outro = guardarFornecedor("PT2");
         importacaoDAO.inserir(nova("E1", FormatoFicheiro.XML));
-        importacaoDAO.inserir(new ImportacaoFornecedor(outro, "x.xml", FormatoFicheiro.XML, "E9", CONTEUDO, AGORA));
+        importacaoDAO.inserir(new ImportacaoFornecedor(outro, "x.xml", FormatoFicheiro.XML, "E9", AGORA));
 
         assertEquals(1, importacaoDAO.listarDoFornecedor(fornecedor.getId()).size());
         assertEquals(1, importacaoDAO.listarDoFornecedor(outro.getId()).size());
@@ -174,8 +173,44 @@ class ImportacaoDAOSQLTest extends PersistenciaBase {
         Fornecedor outro = guardarFornecedor("PT2");
         importacaoDAO.inserir(nova("E1", FormatoFicheiro.XML));
 
-        importacaoDAO.inserir(new ImportacaoFornecedor(outro, "x.xml", FormatoFicheiro.XML, "E1", CONTEUDO, AGORA));
+        importacaoDAO.inserir(new ImportacaoFornecedor(outro, "x.xml", FormatoFicheiro.XML, "E1", AGORA));
 
         assertEquals(2, importacaoDAO.listar(null).size());
+    }
+
+    private static LinhaImportacao linha(int numero, String codigo) {
+        BigDecimal dez = new BigDecimal("10.00");
+        return new LinhaImportacao(numero, codigo, "Toalha", 5, "un", new BigDecimal("2.0000"), 1, "un", 0,
+                dez, BigDecimal.ZERO, dez);
+    }
+
+    @Test
+    void inserirGuardaOCabecalhoEAsLinhas() {
+        ImportacaoFornecedor nova = nova("E1", FormatoFicheiro.XML);
+        BigDecimal total = new BigDecimal("20.00");
+        nova.definirCabecalho(LocalDate.of(2026, 11, 19), "EUR", total, BigDecimal.ZERO, total);
+        nova.getLinhas().add(linha(1, "A1"));
+        nova.getLinhas().add(linha(2, "A2"));
+
+        importacaoDAO.inserir(nova);
+
+        ImportacaoFornecedor lida = importacaoDAO.procurarPorId(nova.getId()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 11, 19), lida.getDataEncomenda());
+        assertEquals("EUR", lida.getMoeda());
+        assertEquals(0, total.compareTo(lida.getTotalComTaxas()));
+        List<LinhaImportacao> linhas = importacaoDAO.listarLinhas(nova.getId());
+        assertEquals(2, linhas.size());
+        assertEquals("A2", linhas.get(1).getCodigoProduto());
+    }
+
+    @Test
+    void seUmaLinhaFalharNemOCabecalhoFicaGuardado() {
+        ImportacaoFornecedor nova = nova("E1", FormatoFicheiro.XML);
+        nova.getLinhas().add(linha(1, "A1"));
+        nova.getLinhas().add(linha(2, null));   // o código é obrigatório na tabela
+
+        assertThrows(DAOException.class, () -> importacaoDAO.inserir(nova));
+
+        assertTrue(importacaoDAO.listar(null).isEmpty());
     }
 }
