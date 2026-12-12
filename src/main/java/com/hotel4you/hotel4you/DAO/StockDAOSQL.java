@@ -90,8 +90,8 @@ public class StockDAOSQL implements StockDAO {
                     + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
     /**
      * Quantidade do artigo {@code a} em uso nas reservas com check-in (S7-01): o stock só baixa no
-     * check-in, por isso as pendentes ainda não usam stock; as canceladas nunca usaram e as que já
-     * fizeram check-out devolveram-no.
+     * check-in, por isso as pendentes ainda não usam stock; as canceladas e as que já fizeram
+     * check-out deixaram de o usar.
      * Também é usada pelo {@link ReservaDAOSQL} para confirmar o stock ao guardar uma reserva.
      */
     static final String SQL_USADO_EM_RESERVAS =
@@ -160,10 +160,7 @@ public class StockDAOSQL implements StockDAO {
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                for (MovimentoStock saida : saidas) {
-                    descontar(conn, saida);
-                    inserirMovimento(conn, saida.getArtigo().getId(), saida);
-                }
+                registarSaidas(conn, saidas);
                 conn.commit();
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
@@ -174,6 +171,17 @@ public class StockDAOSQL implements StockDAO {
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível registar a saída de stock.", e);
+        }
+    }
+
+    /**
+     * Desconta e guarda os movimentos numa transação já aberta, sem fazer {@code commit}. Usada também pelo
+     * {@link ReservaDAOSQL} no cancelamento de uma reserva.
+     */
+    static void registarSaidas(Connection conn, List<MovimentoStock> saidas) throws SQLException {
+        for (MovimentoStock saida : saidas) {
+            descontar(conn, saida);
+            inserirMovimento(conn, saida.getArtigo().getId(), saida);
         }
     }
 

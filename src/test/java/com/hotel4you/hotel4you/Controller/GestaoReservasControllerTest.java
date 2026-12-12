@@ -251,16 +251,17 @@ class GestaoReservasControllerTest {
     }
 
     @Test
-    void naoCancelaUmaReservaComCheckInEfetuado() {
+    void naoCancelaUmaReservaComCheckOutEfetuado() {
         Reserva reserva = controller.criarReserva(maria, quarto202, entrada, saida);
         reserva.fazerCheckIn(new CartaoMagnetico(12345, false));
+        reserva.fazerCheckOut();
         reservaDAO.atualizar(reserva);
 
         IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
                 () -> controller.cancelarReserva(reserva.getId()));
 
-        assertTrue(erro.getMessage().contains("check-in"));
-        assertEquals(EstadoReserva.CHECK_IN, reservaDAO.procurarPorId(reserva.getId()).orElseThrow().getEstado());
+        assertTrue(erro.getMessage().contains("check-out"));
+        assertEquals(EstadoReserva.CHECK_OUT, reservaDAO.procurarPorId(reserva.getId()).orElseThrow().getEstado());
     }
 
     @Test

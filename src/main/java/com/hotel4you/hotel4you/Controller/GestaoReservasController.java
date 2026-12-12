@@ -1,5 +1,8 @@
 package com.hotel4you.hotel4you.Controller;
 
+import java.time.LocalDateTime;
+import com.hotel4you.hotel4you.Model.Utilizador;
+import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.DAO.ClienteDAO;
 import com.hotel4you.hotel4you.DAO.QuartoDAO;
 import com.hotel4you.hotel4you.DAO.ReservaDAO;
@@ -297,11 +300,13 @@ public class GestaoReservasController {
     /**
      * Cancela uma reserva a pedido do cliente. O estado passa a {@code CANCELADA}, o registo
      * fica guardado no histórico e o quarto volta a ficar disponível para esse período
-     * (só as reservas pendentes ou com check-in ocupam o quarto).
+     * (só as reservas pendentes ou com check-in ocupam o quarto). Se já tinha check-in, o stock é
+     * reposto e o cartão desativado (ver {@link Reserva#cancelar(LocalDateTime, List, Utilizador)});
+     * o estado, o cartão e o stock são guardados na mesma transação.
      *
      * @param idReserva identificador da reserva
      * @return a reserva cancelada
-     * @throws IllegalArgumentException se a reserva não existir, já estiver cancelada ou já tiver check-in
+     * @throws IllegalArgumentException se a reserva não existir, já estiver cancelada ou já tiver check-out
      * @throws SecurityException        se o utilizador não for rececionista nem gestor
      * @throws com.hotel4you.hotel4you.DAO.DAOException se não for possível guardar
      */
@@ -311,12 +316,16 @@ public class GestaoReservasController {
         if (reserva.getEstado() == EstadoReserva.CANCELADA) {
             throw new IllegalArgumentException("A reserva n.º " + idReserva + " já está cancelada.");
         }
-        if (reserva.getEstado() != EstadoReserva.PENDENTE) {
+        if (reserva.getEstado() == EstadoReserva.CHECK_OUT) {
             throw new IllegalArgumentException("A reserva n.º " + idReserva
-                    + " não pode ser cancelada porque o check-in já foi efetuado.");
+                    + " não pode ser cancelada porque o check-out já foi efetuado.");
         }
-        reserva.cancelar();
-        reservaDAO.atualizar(reserva);
+        EstadoReserva estadoAnterior = reserva.getEstado();
+        List<Artigo> stock = estadoAnterior == EstadoReserva.CHECK_IN ? stockDAO.listarArtigos() : List.of();
+        Utilizador quem = sessao.getUtilizadorAtual()
+                .orElseThrow(() -> new SecurityException("Inicie sessão."));
+        List<MovimentoStock> consumidos = reserva.cancelar(LocalDateTime.now(), stock, quem);
+        reservaDAO.cancelar(reserva, estadoAnterior, consumidos);
         return reserva;
     }
 

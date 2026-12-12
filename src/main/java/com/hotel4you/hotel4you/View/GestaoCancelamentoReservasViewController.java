@@ -74,22 +74,22 @@ public class GestaoCancelamentoReservasViewController {
             @Override
             protected void updateItem(Reserva reserva, boolean vazio) {
                 super.updateItem(reserva, vazio);
-                        if (vazio || reserva == null) {setText(null);
-                        }
+                if (vazio || reserva == null) {setText(null);
+                }
 
-                        else {
-                            setText(descrever(reserva));
-                        }
-                    }
-                });
+                else {
+                    setText(descrever(reserva));
+                }
+            }
+        });
 
         // Quando pesquisa, volta à primeira página.
         // Só pesquisa quando o utilizador para de escrever (S7-05).
         esperaPesquisa.setOnFinished(evento -> atualizarLista());
         campoPesquisa.textProperty().addListener((observavel, antigo, novo) -> {
-                    pagina = 1;
-                    esperaPesquisa.playFromStart();
-                });
+            pagina = 1;
+            esperaPesquisa.playFromStart();
+        });
 
         boolean gestor = controller.podeApagarReservas();
         botaoApagar.setDisable(!gestor);
@@ -112,7 +112,12 @@ public class GestaoCancelamentoReservasViewController {
             mostrar("Escolha uma reserva na lista.", COR_ERRO);
             return;
         }
-        boolean confirmado = confirmar("Cancelar a reserva n.º " + reserva.getId() + " de " + reserva.getCliente().getNome() + " (" + reserva.getQuarto() + ")?");
+        boolean comCheckIn = reserva.getEstado() == EstadoReserva.CHECK_IN;
+        String aviso = comCheckIn
+                ? "\n\nEsta reserva já tem check-in: o cartão é desativado, os consumíveis contam como gastos "
+                  + "e os restantes produtos voltam ao stock."
+                : "";
+        boolean confirmado = confirmar("Cancelar a reserva n.º " + reserva.getId() + " de " + reserva.getCliente().getNome() + " (" + reserva.getQuarto() + ")?" + aviso);
 
         if (!confirmado) {
             mostrar("Cancelamento anulado.", COR_NEUTRA);
