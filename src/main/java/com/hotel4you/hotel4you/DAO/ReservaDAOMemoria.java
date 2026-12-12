@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 
@@ -20,6 +21,34 @@ public class ReservaDAOMemoria implements ReservaDAO {
             new LinkedHashMap<>();
 
     private int proximoId = 1;
+
+    /** Onde se descontam os consumíveis no cancelamento; {@code null} se o teste não usa stock. */
+    private final StockDAO stockDAO;
+
+    public ReservaDAOMemoria() {
+        this(null);
+    }
+
+    public ReservaDAOMemoria(StockDAO stockDAO) {
+        this.stockDAO = stockDAO;
+    }
+
+    /**
+     * Guarda o cancelamento. O stock é descontado primeiro: se falhar, a reserva não é guardada.
+     */
+    @Override
+    public void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos) {
+        if (!reservas.containsKey(reserva.getId())) {
+            throw new DAOException("A reserva não existe.");
+        }
+        if (!consumos.isEmpty()) {
+            if (stockDAO == null) {
+                throw new DAOException("Não há stock onde descontar os consumíveis.");
+            }
+            stockDAO.registarSaidas(consumos);
+        }
+        reservas.put(reserva.getId(), reserva);
+    }
 
     /**
      * Cria uma reserva.

@@ -10,6 +10,6 @@ public enum EstadoReserva {
     CHECK_IN,
     /** Estadia terminada. */
     CHECK_OUT,
-    /** Reserva cancelada antes do check-in. */
+    /** Reserva cancelada antes do check-out. */
     CANCELADA
 }

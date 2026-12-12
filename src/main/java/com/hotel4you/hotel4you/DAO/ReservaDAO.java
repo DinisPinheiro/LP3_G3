@@ -1,6 +1,8 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.Reserva;
+import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -42,6 +44,20 @@ public interface ReservaDAO extends DAO<Reserva> {
      */
     @Override
     void atualizar(Reserva reserva);
+
+    /**
+     * Guarda o cancelamento de uma reserva numa só transação: o estado e o valor total, o cartão
+     * desativado e, se tinha check-in, os consumíveis que saem do stock real. Os não consumíveis voltam ao
+     * stock disponível porque a reserva deixa de estar em check-in, e o quarto fica livre porque deixa de
+     * estar ativa. Se algum passo falhar, nada fica guardado.
+     *
+     * @param reserva        reserva já cancelada no model
+     * @param estadoAnterior estado que a reserva tinha antes de ser cancelada
+     * @param consumos       movimentos de utilização dos consumíveis (vazio se não houver)
+     * @throws DAOException se a reserva não existir, se o estado guardado já não for o anterior ou se não
+     *                      for possível guardar
+     */
+    void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos);
 
     /**
      * Atualiza os serviços e o valor total de uma reserva com check-in. Também guarda os produtos do

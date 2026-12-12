@@ -5,6 +5,7 @@ import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Cliente;
 import com.hotel4you.hotel4you.Model.ConsumoServico;
+import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.ProdutoReserva;
 import com.hotel4you.hotel4you.Model.Quarto;
 import com.hotel4you.hotel4you.Model.Reserva;
@@ -176,6 +177,41 @@ public class ReservaDAOSQL implements ReservaDAO {
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível atualizar a reserva.", e);
+        }
+    }
+
+    @Override
+    public void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos) {
+        CartaoMagnetico cartao = reserva.getCartao();
+        try (Connection conn = DBConnection.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // "Estado = ?" garante que ninguém fez check-in ou check-out entretanto.
+                int linhas = SqlUtil.executar(conn,
+                        "UPDATE dbo.Reserva SET Estado = ?, ValorTotal = ? WHERE IdReserva = ? AND Estado = ?", ps -> {
+                            ps.setString(1, reserva.getEstado().name());
+                            ps.setBigDecimal(2, valorTotal(reserva));
+                            ps.setInt(3, reserva.getId());
+                            ps.setString(4, estadoAnterior.name());
+                        });
+                if (linhas != 1) {
+                    throw new DAOException("A reserva n.º " + reserva.getId()
+                            + " foi alterada entretanto ou já não existe. Atualize a lista e tente de novo.");
+                }
+                if (cartao != null) {
+                    SqlUtil.executar(conn, "UPDATE dbo.CartaoMagnetico SET Ativo = ? WHERE IdCartao = ?", ps -> {
+                        ps.setBoolean(1, cartao.isAtivo());
+                        ps.setInt(2, cartao.getId());
+                    });
+                }
+                StockDAOSQL.registarSaidas(conn, consumos);
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível cancelar a reserva.", e);
         }
     }
 

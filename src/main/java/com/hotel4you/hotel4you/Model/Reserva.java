@@ -18,7 +18,7 @@ import java.util.Objects;
  * Reserva de um quarto por um cliente, de uma ou mais noites.
  * <p>
  * Ciclo de vida: {@link EstadoReserva#PENDENTE} → {@link EstadoReserva#CHECK_IN}
- * → {@link EstadoReserva#CHECK_OUT}, ou {@link EstadoReserva#CANCELADA} antes do check-in.
+ * → {@link EstadoReserva#CHECK_OUT}, ou {@link EstadoReserva#CANCELADA} antes do check-out.
  * Operações fora deste ciclo lançam {@link IllegalStateException}.
  * <p>
  * No check-in a reserva recebe um cartão magnético ativo (nunca o cartão mestre); no check-out
@@ -43,8 +43,8 @@ import java.util.Objects;
  *     <li>os produtos dos serviços e extras ligados ao stock, como as bebidas
  *         ({@link ConsumoServico#produtoDoStock()}).</li>
  * </ul>
- * Durante a estadia, alterar produtos ou serviços ajusta o stock. No check-out os consumíveis saem do
- * stock real e os restantes voltam ao disponível. As contas de cada produto são feitas pelo {@link Artigo}.
+ * Durante a estadia, alterar produtos ou serviços ajusta o stock. No check-out, e no cancelamento de uma
+ * reserva com check-in, os consumíveis saem do stock real e os restantes voltam ao disponível. As contas de cada produto são feitas pelo {@link Artigo}.
  */
 public class Reserva {
 
@@ -284,27 +284,64 @@ public class Reserva {
         Objects.requireNonNull(stock, "O stock é obrigatório.");
         Objects.requireNonNull(quem, "O utilizador é obrigatório.");
         fazerCheckOut(quando);
-        List<MovimentoStock> consumos = new ArrayList<>();
-        for (ProdutoReserva produto : produtos) {
-            Artigo artigo = procurarNoStockOuNulo(stock, produto.getArtigo().getId());
-            if (artigo != null && artigo.reporNoCheckOut(produto.getQuantidade())) {
-                consumos.add(new MovimentoStock(TipoMovimento.UTILIZACAO, produto.getQuantidade(), quando, quem,
-                        artigo, "Consumo na reserva n.º " + id + " (quarto " + quarto.getNumero() + ")"));
-            }
-        }
-        return consumos;
+        return reporStock(quando, stock, quem, "Consumo na reserva n.º ");
     }
 
     /**
-     * Cancela a reserva.
+     * Os produtos da reserva deixam de estar em uso: os não consumíveis voltam ao stock disponível e os
+     * consumíveis saem do stock real, cada um com o seu movimento de utilização.
+     */
+    private List<MovimentoStock> reporStock(LocalDateTime quando, List<Artigo> stock, Utilizador quem,
+                                            String justificacao) {
+        List<MovimentoStock> consumidos = new ArrayList<>();
+        for (ProdutoReserva produto : produtos) {
+            Artigo artigo = procurarNoStockOuNulo(stock, produto.getArtigo().getId());
+            if (artigo != null && artigo.reporNoCheckOut(produto.getQuantidade())) {
+                consumidos.add(new MovimentoStock(TipoMovimento.UTILIZACAO, produto.getQuantidade(), quando, quem,
+                        artigo, justificacao + id + " (quarto " + quarto.getNumero() + ")"));
+            }
+        }
+        return consumidos;
+    }
+
+    /**
+     * Cancela uma reserva pendente. Não mexe no stock, porque este só baixa no check-in. Uma reserva com
+     * check-in cancela-se com {@link #cancelar(LocalDateTime, List, Utilizador)}.
      *
-     * @throws IllegalStateException se o check-in já foi efetuado ou a reserva já está cancelada
+     * @throws IllegalStateException se a reserva não estiver pendente
      */
     public void cancelar() {
         if (estado != EstadoReserva.PENDENTE) {
             throw new IllegalStateException("Só é possível cancelar reservas pendentes " + "(estado: " + estado + ").");
         }
         this.estado = EstadoReserva.CANCELADA;
+    }
+
+    /**
+     * Cancela uma reserva pendente ou com check-in. O quarto deixa de estar ocupado. Numa reserva com
+     * check-in o cartão é desativado, os produtos não consumíveis voltam ao stock disponível e os
+     * consumíveis saem do stock real. Numa reserva pendente o stock não muda.
+     *
+     * @param quando momento do cancelamento
+     * @param stock  produtos do stock (lidos agora do DAO); ficam com a reposição feita
+     * @param quem   utilizador que cancela (fica nos movimentos)
+     * @return os movimentos de utilização dos consumíveis, a guardar com o cancelamento (vazio se não houver)
+     * @throws IllegalStateException se a reserva já tiver check-out ou estiver cancelada
+     */
+    public List<MovimentoStock> cancelar(LocalDateTime quando, List<Artigo> stock, Utilizador quem) {
+        Objects.requireNonNull(quando, "O momento do cancelamento é obrigatório.");
+        Objects.requireNonNull(stock, "O stock é obrigatório.");
+        Objects.requireNonNull(quem, "O utilizador é obrigatório.");
+        if (estado != EstadoReserva.CHECK_IN) {
+            cancelar();
+            return List.of();
+        }
+        List<MovimentoStock> consumidos = reporStock(quando, stock, quem, "Consumo na reserva cancelada n.º ");
+        this.estado = EstadoReserva.CANCELADA;
+        if (cartao != null) {
+            cartao.desativar();
+        }
+        return consumidos;
     }
 
     /**
