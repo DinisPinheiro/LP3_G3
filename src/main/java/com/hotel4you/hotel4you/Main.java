@@ -392,6 +392,14 @@ public class Main extends Application {
                 );
             }
 
+            // Janela do histórico de movimentos de um produto (S9-08)
+            if (tipo == HistoricoMovimentosViewController.class) {
+
+                return new HistoricoMovimentosViewController(
+                        gestaoStockController
+                );
+            }
+
             // Janela das unidades dos produtos (S7-02)
             if (tipo == UnidadesProdutosViewController.class) {
 

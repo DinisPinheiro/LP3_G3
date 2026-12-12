@@ -25,6 +25,7 @@
         <Button text="Dar saída de stock" onAction="#onDarSaida"/>
         <Button text="Consumível sim/não" onAction="#onTrocarConsumivel"/>
         <Button text="Unidades dos produtos" onAction="#onUnidades"/>
+        <Button text="Histórico de movimentos" onAction="#onHistoricoMovimentos"/>
     </HBox>
 
     <Label fx:id="labelMensagem" wrapText="true"/>
@@ -43,7 +44,8 @@
             <TableColumn fx:id="colunaConversao" text="Conversão" minWidth="90"/>
             <TableColumn fx:id="colunaPreco" text="Preço unitário" minWidth="110"/>
             <TableColumn fx:id="colunaTaxa" text="Taxa" minWidth="50"/>
-            <TableColumn fx:id="colunaFornecedor" text="Fornecedor" minWidth="140"/>
+            <TableColumn fx:id="colunaFornecedor" text="Último fornecedor" minWidth="140"/>
+            <TableColumn fx:id="colunaStockFornecedores" text="Stock por fornecedor" minWidth="220"/>
         </columns>
     </TableView>
 

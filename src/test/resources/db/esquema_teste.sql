@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------------------------
    Script SQL que cria, numa base de dados H2 EM MEMÓRIA, as mesmas tabelas, chaves e restrições
    que a base de dados do ISEP tem depois de corridos os scripts da pasta DATABASE/
-   (EsquemaDB_2_1 ... EsquemaDB_S8_sugestoes_queixas).
+   (EsquemaDB_2_1 ... EsquemaDB_S9_stock_fornecedor_historico).
 
    - É lido por BaseDadosH2.comEsquema(...), nos testes. Nunca toca no SQL Server do ISEP.
    - Cada teste cria a sua base de dados vazia a partir deste script e apaga-a no fim.
@@ -206,12 +206,30 @@ CREATE TABLE dbo.MovimentoStock (
                                     Quantidade    INT                NOT NULL,
                                     DataHora      TIMESTAMP(0)       NOT NULL DEFAULT CURRENT_TIMESTAMP,
                                     Justificacao  VARCHAR(200)       NOT NULL DEFAULT '',
+                                    IdReserva     INT                NULL,       -- S9-08: reserva do consumo ou da devolução
                                     CONSTRAINT PK_MovimentoStock       PRIMARY KEY (IdMovimento),
                                     CONSTRAINT FK_Movimento_Artigo     FOREIGN KEY (IdArtigo)     REFERENCES dbo.Artigo (IdArtigo),
                                     CONSTRAINT FK_Movimento_Utilizador FOREIGN KEY (IdUtilizador) REFERENCES dbo.Utilizador (IdUtilizador),
-                                    CONSTRAINT CK_Movimento_Tipo       CHECK (Tipo IN ('ENTRADA', 'UTILIZACAO', 'SAIDA')),
+                                    CONSTRAINT FK_Movimento_Reserva    FOREIGN KEY (IdReserva)    REFERENCES dbo.Reserva (IdReserva),
+                                    CONSTRAINT CK_Movimento_Tipo       CHECK (Tipo IN ('ENTRADA', 'UTILIZACAO', 'SAIDA', 'DEVOLUCAO')),
                                     CONSTRAINT CK_Movimento_Quantidade CHECK (Quantidade > 0),
                                     CONSTRAINT CK_Movimento_Justificacao CHECK (Tipo <> 'SAIDA' OR CHAR_LENGTH(Justificacao) > 0)
+);
+
+/* S9-06: stock de cada produto por fornecedor (produto mestre). */
+CREATE TABLE dbo.ArtigoFornecedor (
+                                      IdArtigo       INT            NOT NULL,
+                                      IdFornecedor   INT            NOT NULL,
+                                      Quantidade     INT            NOT NULL DEFAULT 0,
+                                      UltimaEntrada  TIMESTAMP(0)   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                                      PrecoUnitario  DECIMAL(10,2)  NULL,
+                                      UnidadePreco   VARCHAR(20)    NULL,
+                                      TaxaPercent    TINYINT        NULL,
+                                      CONSTRAINT PK_ArtigoFornecedor PRIMARY KEY (IdArtigo, IdFornecedor),
+                                      CONSTRAINT FK_ArtigoFornecedor_Artigo     FOREIGN KEY (IdArtigo)     REFERENCES dbo.Artigo (IdArtigo),
+                                      CONSTRAINT FK_ArtigoFornecedor_Fornecedor FOREIGN KEY (IdFornecedor) REFERENCES dbo.Fornecedor (IdFornecedor),
+                                      CONSTRAINT CK_ArtigoFornecedor_Quantidade CHECK (Quantidade >= 0),
+                                      CONSTRAINT CK_ArtigoFornecedor_Preco      CHECK (PrecoUnitario >= 0 AND TaxaPercent <= 100)
 );
 
 CREATE TABLE dbo.Encomenda (

@@ -30,7 +30,9 @@ public interface StockDAO {
      * <p>
      * O fornecedor é guardado se ainda não existir (o identificador é único). Cada artigo é procurado
      * pelo nome e criado se não existir; a sua quantidade soma a da entrada, passa a ter este fornecedor
-     * e fica com o preço unitário e a taxa desta linha. A encomenda é guardada com os totais
+     * como o último e fica com o preço unitário e a taxa desta linha. S9-06: a quantidade, o preço e a taxa
+     * ficam também guardados por fornecedor ({@link Artigo#getStockPorFornecedor()}), por isso quando dois
+     * fornecedores enviam o mesmo artigo o produto não é apagado nem substituído e a origem do stock não se perde. A encomenda é guardada com os totais
      * ({@link EncomendaFornecedor#totais()}) e cada linha com produto, quantidade, unidade (caixas e
      * unidades), preço unitário, taxa e total da linha. Os identificadores gerados são atribuídos ao
      * fornecedor e aos artigos recebidos.
@@ -46,7 +48,7 @@ public interface StockDAO {
     /**
      * @return todos os artigos com o stock real, a quantidade em uso nas reservas com check-in
      *         (para o stock disponível; S7-01: o stock só baixa no check-in), se é consumível, o fornecedor e o último preço e taxa,
-     *         ordenados por nome
+     *         e a quantidade de cada fornecedor (S9-06), ordenados por nome
      * @throws DAOException se não for possível ler
      */
     List<Artigo> listarArtigos();
@@ -55,9 +57,11 @@ public interface StockDAO {
      * Regista saídas de stock (S6-04) e consumos no check-out (S6-05), tudo ou nada: cada movimento
      * desconta a quantidade ao stock real do artigo e fica guardado com a justificação, o utilizador e a
      * data/hora. Uma saída ({@code SAIDA}) nunca deixa o stock real negativo; um consumo
-     * ({@code UTILIZACAO}) desconta no máximo o que existe.
+     * ({@code UTILIZACAO}) desconta no máximo o que existe. S9-06: o desconto sai primeiro dos fornecedores
+     * com a entrada mais antiga. S9-08: uma devolução ({@code DEVOLUCAO}) só fica guardada no histórico, sem
+     * mexer no stock real, e qualquer movimento pode ficar ligado a uma reserva.
      *
-     * @param saidas movimentos do tipo {@code SAIDA} ou {@code UTILIZACAO}, com o artigo já guardado
+     * @param saidas movimentos do tipo {@code SAIDA}, {@code UTILIZACAO} ou {@code DEVOLUCAO}, com o artigo já guardado
      * @throws DAOException             se o stock real não chegar para uma saída ou não for possível guardar
      * @throws IllegalArgumentException se algum movimento for uma entrada
      */
@@ -68,6 +72,16 @@ public interface StockDAO {
      * @throws DAOException se não for possível ler
      */
     List<MovimentoStock> listarSaidas();
+
+    /**
+     * Histórico de movimentos de um produto (S9-08): entradas, saídas, consumos e devoluções.
+     *
+     * @param idArtigo identificador do produto
+     * @return os movimentos só desse produto, do mais recente para o mais antigo, com a reserva e o quarto
+     *         quando existem (vazio se o produto não tem movimentos ou não existe)
+     * @throws DAOException se não for possível ler
+     */
+    List<MovimentoStock> listarMovimentos(int idArtigo);
 
     /**
      * Indica se um artigo é consumível (gasta-se com o uso e no check-out não volta ao stock).

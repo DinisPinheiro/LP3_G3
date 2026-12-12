@@ -4,6 +4,7 @@ import com.hotel4you.hotel4you.Controller.AprovacaoImportacoesController;
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.ConversaoEmFaltaException;
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
+import com.hotel4you.hotel4you.Model.ProdutoCoincidente;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.LinhaEncomenda;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
@@ -53,6 +54,8 @@ public class AprovacaoImportacoesViewController {
     private static final String COR_ERRO = "-fx-text-fill: #b03a2e;";
     private static final String COR_SUCESSO = "-fx-text-fill: #1e8449;";
     private static final String COR_NEUTRA = "-fx-text-fill: #555555;";
+    private static final String OPCAO_MESMO = "Mesmo produto";
+    private static final String OPCAO_DIFERENTE = "Produto diferente";
     private static final DateTimeFormatter FORMATO_DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter FORMATO_DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
@@ -199,8 +202,29 @@ public class AprovacaoImportacoesViewController {
         if (selecionada == null) {
             return;
         }
-        // S8-05: os produtos que vão ser criados precisam de indicação de consumível; lê-se primeiro quais são.
-        SegundoPlano.executar("Produtos novos do ficheiro", () -> controller.consultarProdutosNovos(selecionada.getId()),
+        // S9-06: primeiro vê-se que produtos têm o nome de um produto que já existe de outros fornecedores.
+        SegundoPlano.executar("Produtos coincidentes do ficheiro",
+                () -> controller.consultarProdutosCoincidentes(selecionada.getId()),
+                coincidentes -> {
+                    Map<String, Boolean> mesmoProduto = new HashMap<>();
+                    if (!coincidentes.isEmpty()) {
+                        Optional<Map<String, Boolean>> decisoes = pedirMesmoProduto(coincidentes);
+                        if (decisoes.isEmpty()) {
+                            mostrar("Aprovação cancelada: o ficheiro continua pendente.", COR_NEUTRA);
+                            return;
+                        }
+                        mesmoProduto.putAll(decisoes.get());
+                    }
+                    pedirConsumiveisEAprovar(selecionada, mesmoProduto);
+                },
+                this::mostrarErroDeLeitura);
+    }
+
+    /** S8-05: os produtos que vão ser criados precisam de indicação de consumível; lê-se primeiro quais são. */
+    private void pedirConsumiveisEAprovar(ImportacaoFornecedor selecionada, Map<String, Boolean> mesmoProduto) {
+        Map<String, Boolean> decisoes = Map.copyOf(mesmoProduto);
+        SegundoPlano.executar("Produtos novos do ficheiro",
+                () -> controller.consultarProdutosNovos(selecionada.getId(), decisoes),
                 novos -> {
                     Map<String, Boolean> consumiveis = new HashMap<>();
                     if (!novos.isEmpty()) {
@@ -211,15 +235,17 @@ public class AprovacaoImportacoesViewController {
                         }
                         consumiveis.putAll(indicados.get());
                     }
-                    aprovar(selecionada, new HashMap<>(), consumiveis);
+                    aprovar(selecionada, new HashMap<>(), consumiveis, decisoes);
                 },
-                erro -> {
-                    if (erro instanceof XmlInvalidoException invalido) {
-                        mostrarErros(invalido);
-                    } else {
-                        mostrar(erro.getMessage(), COR_ERRO);
-                    }
-                });
+                this::mostrarErroDeLeitura);
+    }
+
+    private void mostrarErroDeLeitura(Throwable erro) {
+        if (erro instanceof XmlInvalidoException invalido) {
+            mostrarErros(invalido);
+        } else {
+            mostrar(erro.getMessage(), COR_ERRO);
+        }
     }
 
     /**
@@ -227,12 +253,13 @@ public class AprovacaoImportacoesViewController {
      * de novo com a resposta (S7-02).
      */
     private void aprovar(ImportacaoFornecedor selecionada, Map<String, Integer> conversoes,
-                         Map<String, Boolean> consumiveis) {
+                         Map<String, Boolean> consumiveis, Map<String, Boolean> mesmoProduto) {
         Map<String, Integer> copia = Map.copyOf(conversoes);
         Map<String, Boolean> indicados = Map.copyOf(consumiveis);
+        Map<String, Boolean> decisoes = Map.copyOf(mesmoProduto);
         SegundoPlano.gravar(labelMensagem, "Aprovar ficheiro do fornecedor",
                 () -> {
-                    controller.aprovar(selecionada.getId(), copia, indicados);
+                    controller.aprovar(selecionada.getId(), copia, indicados, decisoes);
                     return null;
                 },
                 semResultado -> atualizar(() -> mostrar("Ficheiro aprovado: o material da encomenda "
@@ -247,13 +274,64 @@ public class AprovacaoImportacoesViewController {
                             return;
                         }
                         conversoes.put(falta.getProduto(), conversao.get());
-                        aprovar(selecionada, conversoes, consumiveis);
+                        aprovar(selecionada, conversoes, consumiveis, mesmoProduto);
                     } else if (erro instanceof XmlInvalidoException invalido) {
                         mostrarErros(invalido);
                     } else {
                         mostrar(erro.getMessage(), COR_ERRO);
                     }
                 });
+    }
+
+    /**
+     * Pergunta, para cada produto que coincide com o de outros fornecedores, se é o mesmo produto ou um produto
+     * diferente (S9-06). Nada é apagado nem substituído: "Mesmo produto" soma a quantidade ao produto que já existe,
+     * na linha deste fornecedor; "Produto diferente" cria um produto à parte. É preciso escolher em todos.
+     *
+     * @param produtos produtos do ficheiro que coincidem com produtos de outros fornecedores
+     * @return a resposta de cada produto ({@code true} se é o mesmo), ou vazio se o utilizador cancelar
+     */
+    private Optional<Map<String, Boolean>> pedirMesmoProduto(List<ProdutoCoincidente> produtos) {
+        Dialog<ButtonType> dialogo = new Dialog<>();
+        dialogo.setTitle("Produtos que já existem");
+        dialogo.setHeaderText("Estes produtos têm o mesmo nome de produtos que já estão em stock, de outros "
+                + "fornecedores. Indique se é o mesmo produto (a quantidade soma ao produto que já existe e o stock "
+                + "mostra a quantidade de cada fornecedor) ou um produto diferente (fica um produto à parte).");
+        dialogo.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        GridPane grelha = new GridPane();
+        grelha.setHgap(12);
+        grelha.setVgap(8);
+        grelha.setPadding(new Insets(12, 8, 4, 8));
+        Map<String, ComboBox<String>> escolhas = new LinkedHashMap<>();
+        for (int i = 0; i < produtos.size(); i++) {
+            ProdutoCoincidente produto = produtos.get(i);
+            ComboBox<String> escolha = new ComboBox<>(FXCollections.observableArrayList(OPCAO_MESMO, OPCAO_DIFERENTE));
+            escolha.setPromptText("Mesmo produto?");
+            escolhas.put(produto.descricao(), escolha);
+            grelha.add(new Label(produto.descricao() + " (já existe de: "
+                    + String.join(", ", produto.fornecedoresExistentes()) + ")"), 0, i);
+            grelha.add(escolha, 1, i);
+        }
+        Label aviso = new Label();
+        aviso.setStyle(COR_ERRO);
+        grelha.add(aviso, 0, produtos.size(), 2, 1);
+        dialogo.getDialogPane().setContent(grelha);
+
+        dialogo.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(ActionEvent.ACTION, evento -> {
+            if (escolhas.values().stream().anyMatch(escolha -> escolha.getValue() == null)) {
+                aviso.setText("Indique, para cada produto, se é o mesmo produto ou um produto diferente.");
+                evento.consume();
+            }
+        });
+
+        Optional<ButtonType> resposta = dialogo.showAndWait();
+        if (resposta.isEmpty() || resposta.get() != ButtonType.OK) {
+            return Optional.empty();
+        }
+        Map<String, Boolean> decisoes = new HashMap<>();
+        escolhas.forEach((produto, escolha) -> decisoes.put(produto, OPCAO_MESMO.equals(escolha.getValue())));
+        return Optional.of(decisoes);
     }
 
     /**

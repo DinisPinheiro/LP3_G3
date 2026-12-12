@@ -123,8 +123,9 @@ public class CheckInCheckOutController {
         if (stockDAO == null) {
             reserva.fazerCheckOut();            // muda o estado, regista a saída e desativa o cartão
         } else {
-            // Os produtos deixam de estar em uso; os consumíveis ficam como consumo (S6-05).
-            consumos = reserva.fazerCheckOut(LocalDateTime.now(), stockDAO.listarArtigos(), utilizadorAtual());
+            // Os produtos deixam de estar em uso; os consumíveis ficam como consumo (S6-05) e os outros
+            // ficam como devolução no histórico do produto (S9-08).
+            consumos = reserva.fazerCheckOutComDevolucoes(LocalDateTime.now(), stockDAO.listarArtigos(), utilizadorAtual());
         }
         if (cartao != null) {
             cartaoDAO.atualizar(cartao);        // primeiro o cartão: se falhar, a reserva continua em check-in
@@ -134,7 +135,10 @@ public class CheckInCheckOutController {
         return reserva;
     }
 
-    /** Desconta ao stock real os consumíveis gastos na estadia (já com o check-out guardado). */
+    /**
+     * Desconta ao stock real os consumíveis gastos na estadia (já com o check-out guardado) e guarda no histórico
+     * as devoluções dos outros produtos (S9-08), que não mudam o stock real.
+     */
     private void registarConsumos(Reserva reserva, List<MovimentoStock> consumos) {
         if (consumos.isEmpty()) {
             return;
