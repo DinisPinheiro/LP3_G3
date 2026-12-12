@@ -3,7 +3,8 @@
    --------------------------------------------------------------------------------------------
    Script SQL que cria, numa base de dados H2 EM MEMÓRIA, as mesmas tabelas, chaves e restrições
    que a base de dados do ISEP tem depois de corridos os scripts da pasta DATABASE/
-   (EsquemaDB_2_1 ... EsquemaDB_S9_stock_fornecedor_historico).
+   (EsquemaDB_2_1 ... EsquemaDB_S9_stock_fornecedor_historico,
+    EsquemaDB_S9_importacao_cabecalho_linhas).
 
    - É lido por BaseDadosH2.comEsquema(...), nos testes. Nunca toca no SQL Server do ISEP.
    - Cada teste cria a sua base de dados vazia a partir deste script e apaga-a no fim.
@@ -401,7 +402,12 @@ CREATE TABLE dbo.ImportacaoFornecedor (
                                           IdFornecedor     INT                NOT NULL,
                                           NomeFicheiro     VARCHAR(260)       NOT NULL,
                                           NumeroEncomenda  VARCHAR(50)        NOT NULL,
-                                          Conteudo         VARBINARY(1048576) NOT NULL,
+                                          Conteudo         VARBINARY(1048576) NULL,      -- só nas importações antigas
+                                          DataEncomenda    DATE               NULL,
+                                          Moeda            VARCHAR(3)         NULL,
+                                          TotalLinhas      DECIMAL(14,2)      NULL,
+                                          TotalTaxas       DECIMAL(14,2)      NULL,
+                                          TotalComTaxas    DECIMAL(14,2)      NULL,
                                           Formato          VARCHAR(10)        NOT NULL DEFAULT 'XML',
                                           Estado           VARCHAR(10)        NOT NULL DEFAULT 'PENDENTE',
                                           DataImportacao   TIMESTAMP(0)       NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -415,6 +421,26 @@ CREATE TABLE dbo.ImportacaoFornecedor (
                                           CONSTRAINT CK_Importacao_Estado     CHECK (Estado IN ('PENDENTE', 'APROVADO', 'REJEITADO')),
                                           CONSTRAINT CK_Importacao_Decisao    CHECK ((Estado = 'PENDENTE' AND IdDecisor IS NULL AND DataDecisao IS NULL)
                                               OR (Estado <> 'PENDENTE' AND IdDecisor IS NOT NULL AND DataDecisao IS NOT NULL))
+);
+
+CREATE TABLE dbo.ImportacaoFornecedorLinha (
+                                               IdLinha        INT IDENTITY(1,1)  NOT NULL,
+                                               IdImportacao   INT                NOT NULL,
+                                               Numero         INT                NOT NULL,
+                                               CodigoProduto  VARCHAR(40)        NOT NULL,
+                                               Descricao      VARCHAR(500)       NULL,
+                                               Quantidade     INT                NOT NULL,
+                                               Unidade        VARCHAR(20)        NOT NULL,
+                                               PrecoUnitario  DECIMAL(12,4)      NOT NULL,
+                                               PorQuantidade  INT                NOT NULL,
+                                               UnidadePreco   VARCHAR(20)        NOT NULL,
+                                               TaxaPercent    INT                NOT NULL,
+                                               ValorSemTaxa   DECIMAL(14,2)      NOT NULL,
+                                               ValorTaxa      DECIMAL(14,2)      NOT NULL,
+                                               TotalLinha     DECIMAL(14,2)      NOT NULL,
+                                               CONSTRAINT PK_ImportacaoLinha PRIMARY KEY (IdLinha),
+                                               CONSTRAINT FK_ImportacaoLinha_Importacao FOREIGN KEY (IdImportacao)
+                                                   REFERENCES dbo.ImportacaoFornecedor (IdImportacao)
 );
 
 CREATE TABLE dbo.FicheiroXsd (

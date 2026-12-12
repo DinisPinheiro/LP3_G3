@@ -69,5 +69,6 @@
     <HBox spacing="8">
         <Button fx:id="botaoAprovar" text="Aprovar (dá entrada em stock)" disable="true" onAction="#onAprovar"/>
         <Button fx:id="botaoRejeitar" text="Rejeitar" disable="true" onAction="#onRejeitar"/>
+        <Button fx:id="botaoDescarregar" text="Descarregar ficheiro original" disable="true" onAction="#onDescarregar"/>
     </HBox>
 </VBox>

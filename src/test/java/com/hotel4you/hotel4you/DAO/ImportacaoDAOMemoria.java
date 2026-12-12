@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
+import com.hotel4you.hotel4you.Model.LinhaImportacao;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
 
 import java.util.ArrayList;
@@ -18,12 +19,14 @@ import java.util.Optional;
 public class ImportacaoDAOMemoria implements ImportacaoDAO {
 
     private final Map<Integer, ImportacaoFornecedor> importacoes = new LinkedHashMap<>();
+    private final Map<Integer, List<LinhaImportacao>> linhas = new LinkedHashMap<>();
     private int proximoId = 1;
 
     @Override
     public ImportacaoFornecedor inserir(ImportacaoFornecedor importacao) {
         importacao.setId(proximoId++);
         importacoes.put(importacao.getId(), copiar(importacao));
+        linhas.put(importacao.getId(), new ArrayList<>(importacao.getLinhas()));
         return importacao;
     }
 
@@ -58,8 +61,18 @@ public class ImportacaoDAOMemoria implements ImportacaoDAO {
         importacoes.put(importacao.getId(), copiar(importacao));
     }
 
+    @Override
+    public List<LinhaImportacao> listarLinhas(int idImportacao) {
+        return linhas.getOrDefault(idImportacao, new ArrayList<>());
+    }
+
+    @Override
+    public byte[] lerConteudoAntigo(int idImportacao) {
+        return null;
+    }
+
     private static ImportacaoFornecedor copiar(ImportacaoFornecedor i) {
         return new ImportacaoFornecedor(i.getId(), i.getFornecedor(), i.getNomeFicheiro(), i.getFormato(),
-                i.getNumeroEncomenda(), i.getConteudo(), i.getDataImportacao(), i.getEstado(), i.getIdDecisor(), i.getDataDecisao());
+                i.getNumeroEncomenda(), i.getDataImportacao(), i.getEstado(), i.getIdDecisor(), i.getDataDecisao());
     }
 }

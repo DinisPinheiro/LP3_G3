@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -33,7 +32,7 @@ class ImportacaoFornecedorTest {
 
     private static ImportacaoFornecedor nova() {
         return new ImportacaoFornecedor(new Fornecedor(1, "ProductHero", "11PT920", ""), "entrega.xml", "OC1",
-                new byte[]{1, 2, 3}, ENVIO);
+                ENVIO);
     }
 
     @Test
@@ -84,21 +83,12 @@ class ImportacaoFornecedorTest {
     }
 
     @Test
-    void ficheiroVazioOuSemDadosObrigatoriosERecusado() {
+    void importacaoSemDadosObrigatoriosERecusada() {
         Fornecedor fornecedor = new Fornecedor(1, "ProductHero", "11PT920", "");
         assertThrows(IllegalArgumentException.class,
-                () -> new ImportacaoFornecedor(fornecedor, "a.xml", "OC1", new byte[0], ENVIO));
+                () -> new ImportacaoFornecedor(fornecedor, " ", "OC1", ENVIO));
         assertThrows(IllegalArgumentException.class,
-                () -> new ImportacaoFornecedor(fornecedor, " ", "OC1", new byte[]{1}, ENVIO));
-        assertThrows(IllegalArgumentException.class,
-                () -> new ImportacaoFornecedor(fornecedor, "a.xml", "", new byte[]{1}, ENVIO));
-    }
-
-    @Test
-    void conteudoNaoPodeSerAlteradoPorFora() {
-        byte[] copia = importacao.getConteudo();
-        copia[0] = 99;
-        assertArrayEquals(new byte[]{1, 2, 3}, importacao.getConteudo());
+                () -> new ImportacaoFornecedor(fornecedor, "a.xml", "", ENVIO));
     }
 
     // ---- S6-03: o mesmo fornecedor não envia duas vezes a mesma encomenda ---------------------------
@@ -150,7 +140,7 @@ class ImportacaoFornecedorTest {
     @Test
     void importacaoGuardaOFormatoIndicadoEMantemO() {
         ImportacaoFornecedor json = new ImportacaoFornecedor(new Fornecedor(1, "ProductHero", "11PT920", ""),
-                "entrega.json", FormatoFicheiro.JSON, "OC2", new byte[]{1}, ENVIO);
+                "entrega.json", FormatoFicheiro.JSON, "OC2", ENVIO);
 
         assertEquals(FormatoFicheiro.JSON, json.getFormato());
         json.aprovar(decisor, DECISAO);
@@ -160,7 +150,7 @@ class ImportacaoFornecedorTest {
     @Test
     void importacaoJaGuardadaGuardaOFormato() {
         ImportacaoFornecedor guardada = new ImportacaoFornecedor(5, new Fornecedor(1, "ProductHero", "11PT920", ""),
-                "entrega.json", FormatoFicheiro.JSON, "OC3", new byte[]{1}, ENVIO, EstadoImportacao.PENDENTE, 0, null);
+                "entrega.json", FormatoFicheiro.JSON, "OC3", ENVIO, EstadoImportacao.PENDENTE, 0, null);
 
         assertEquals(FormatoFicheiro.JSON, guardada.getFormato());
     }
@@ -169,13 +159,13 @@ class ImportacaoFornecedorTest {
     void importacaoSemFormatoERecusada() {
         Fornecedor fornecedor = new Fornecedor(1, "ProductHero", "11PT920", "");
         assertThrows(NullPointerException.class,
-                () -> new ImportacaoFornecedor(fornecedor, "a.json", null, "OC1", new byte[]{1}, ENVIO));
+                () -> new ImportacaoFornecedor(fornecedor, "a.json", null, "OC1", ENVIO));
     }
 
     @Test
     void encomendaRepetidaContaQualquerQueSejaOFormatoDoEnvioAnterior() {
         ImportacaoFornecedor jaEnviadaEmJson = new ImportacaoFornecedor(new Fornecedor(1, "ProductHero", "11PT920", ""),
-                "entrega.json", FormatoFicheiro.JSON, "OC9", new byte[]{1}, ENVIO);
+                "entrega.json", FormatoFicheiro.JSON, "OC9", ENVIO);
 
         assertThrows(IllegalArgumentException.class,
                 () -> ImportacaoFornecedor.exigirEncomendaNova("oc9", List.of(jaEnviadaEmJson)));
