@@ -1,10 +1,12 @@
 package com.hotel4you.hotel4you.Controller;
 
 import com.hotel4you.hotel4you.DAO.DAOException;
+import com.hotel4you.hotel4you.DAO.ImportacaoDAO;
 import com.hotel4you.hotel4you.DAO.StockDAO;
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.ConversaoUnidades;
 import com.hotel4you.hotel4you.Model.Fornecedor;
+import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.ProdutoCoincidente;
 import com.hotel4you.hotel4you.Model.StockFornecedor;
@@ -147,6 +149,26 @@ public class GestaoStockController {
      */
     public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes,
                           Map<String, Boolean> consumiveis, Map<String, Boolean> mesmoProduto) {
+        return darEntrada(encomenda, conversoes, consumiveis, mesmoProduto, null, null);
+    }
+
+    /**
+     * Igual a {@link #darEntrada(EncomendaFornecedor, Map, Map, Map)}, para um ficheiro importado: a entrada em
+     * stock e a aprovação do ficheiro ficam gravadas na mesma transação (S9-04). Se o ficheiro já tiver
+     * sido aprovado ou rejeitado por outro utilizador, nada é gravado.
+     *
+     * @param encomenda     encomenda lida do ficheiro
+     * @param conversoes    unidades por caixa de cada produto, pela descrição do produto
+     * @param consumiveis   para cada produto novo, se é consumível
+     * @param mesmoProduto  para cada produto coincidente, se é o mesmo produto (S9-06)
+     * @param aprovada      o ficheiro, já aprovado no model; {@code null} se a entrada não vier de um ficheiro
+     * @param importacaoDAO onde a aprovação é guardada (usado só pelos DAO sem transações)
+     * @return o número de linhas que deram entrada
+     * @throws AcessoDadosException se não for possível guardar; nada fica gravado
+     */
+    public int darEntrada(EncomendaFornecedor encomenda, Map<String, Integer> conversoes,
+                          Map<String, Boolean> consumiveis, Map<String, Boolean> mesmoProduto,
+                          ImportacaoFornecedor aprovada, ImportacaoDAO importacaoDAO) {
         exigirStock();
         Objects.requireNonNull(encomenda, "A encomenda é obrigatória.");
         encomenda.validarValores();
@@ -154,7 +176,11 @@ public class GestaoStockController {
         List<MovimentoStock> entradas = criarEntradas(fornecedor, encomenda.linhas(), chavesPorNome(conversoes),
                 chavesPorNome(consumiveis), chavesPorNome(mesmoProduto));
         try {
-            stockDAO.registarEntrada(fornecedor, encomenda, entradas);
+            if (aprovada == null) {
+                stockDAO.registarEntrada(fornecedor, encomenda, entradas);
+            } else {
+                stockDAO.registarEntradaAprovada(fornecedor, encomenda, entradas, aprovada, importacaoDAO);
+            }
         } catch (DAOException e) {
             throw new AcessoDadosException(e.getMessage(), e);
         }

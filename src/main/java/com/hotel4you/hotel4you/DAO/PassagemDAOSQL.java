@@ -27,6 +27,9 @@ import java.util.Set;
  */
 public class PassagemDAOSQL implements PassagemDAO {
 
+    private static final java.util.logging.Logger LOG =
+            java.util.logging.Logger.getLogger(PassagemDAOSQL.class.getName());
+
     private static final String SELECT_LOCAL = "SELECT IdLocal, Codigo, Nome, Piso, ExigeServico FROM dbo.LocalHotel ";
 
     /** Passagem com o número do cartão e (se for num quarto) o número do quarto. */
@@ -44,19 +47,21 @@ public class PassagemDAOSQL implements PassagemDAO {
     private static final int ERRO_TABELA_INEXISTENTE = 208;
 
     @Override
-    public void inserir(Passagem passagem) {
+    public Passagem inserir(Passagem passagem) {
         String sql = "INSERT INTO dbo.Passagem (IdCartao, IdQuarto, Local, DataHora) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, passagem.getIdCartao());
-            if (passagem.getIdQuarto() == null) {
-                ps.setNull(2, Types.INTEGER);
-            } else {
-                ps.setInt(2, passagem.getIdQuarto());
-            }
-            ps.setString(3, passagem.getLocal());
-            ps.setTimestamp(4, Timestamp.valueOf(passagem.getDataHora()));
-            ps.executeUpdate();
+        try (Connection conn = DBConnection.getConnection()) {
+            int id = SqlUtil.inserirComId(conn, sql, ps -> {
+                ps.setInt(1, passagem.getIdCartao());
+                if (passagem.getIdQuarto() == null) {
+                    ps.setNull(2, Types.INTEGER);
+                } else {
+                    ps.setInt(2, passagem.getIdQuarto());
+                }
+                ps.setString(3, passagem.getLocal());
+                ps.setTimestamp(4, Timestamp.valueOf(passagem.getDataHora()));
+            });
+            passagem.setId(id);
+            return passagem;
         } catch (SQLException e) {
             throw erro("Não foi possível registar a passagem.", e);
         }
@@ -156,7 +161,8 @@ public class PassagemDAOSQL implements PassagemDAO {
                     String local = rs.getString("CodigoLocal").trim().toUpperCase(Locale.ROOT);
                     acessos.computeIfAbsent(perfil, p -> new HashSet<>()).add(local);
                 } catch (IllegalArgumentException perfilDesconhecido) {
-                    // Linha de um perfil que a aplicação não conhece: ignora-se.
+                    // Linha de um perfil que a aplicação não conhece: não conta, mas fica o aviso (S9-04).
+                    LOG.warning("Acesso de um perfil desconhecido ignorado: " + rs.getString("Perfil"));
                 }
             }
             return acessos;

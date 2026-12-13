@@ -12,23 +12,23 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Testes do registo dos tempos de resposta em CSV (S7-05). */
+/** Testes do registo dos tempos de resposta em CSV (S7-05, S9-01). */
 class RegistoTemposTest {
 
     @Test
-    void linhaSeparaOTempoDaLigacaoDoTempoDaConsulta() {
+    void linhaTemDataRedeOperacaoResultadoETempo() {
         String linha = RegistoTempos.linha(LocalDateTime.of(2026, 11, 29, 14, 5, 0), "dados móveis",
-                "Reservas ativas", "ok", 1200, 900, 1, 0);
+                "Reservas ativas", "ok", 1200);
 
-        assertEquals("2026-11-29 14:05:00;dados móveis;Reservas ativas;ok;1200;900;300;1;0", linha);
+        assertEquals("2026-11-29 14:05:00;dados móveis;Reservas ativas;ok;1200", linha);
     }
 
     @Test
     void textoComPontoEVirgulaNaoEstragaAsColunas() {
         String linha = RegistoTempos.linha(LocalDateTime.of(2026, 11, 29, 14, 5, 0), "casa",
-                "Stock; fornecedores", "ok", 50, 0, 0, 1);
+                "Stock; fornecedores", "ok", 50);
 
-        assertEquals(9, linha.split(";").length);
+        assertEquals(5, linha.split(";").length);
     }
 
     @Test

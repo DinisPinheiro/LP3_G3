@@ -158,6 +158,21 @@ public class ReservaDAOMemoria implements ReservaDAO {
         return new ArrayList<>(reservas.values());
     }
 
+    @Override
+    public List<Reserva> pesquisar(String texto) {
+        List<Reserva> lista = new ArrayList<>();
+        String procurado = texto == null ? "" : texto.trim().toLowerCase(java.util.Locale.ROOT);
+        for (Reserva reserva : listarTodos()) {
+            if (procurado.isEmpty()
+                    || reserva.getCliente().getNome().toLowerCase(java.util.Locale.ROOT).contains(procurado)
+                    || String.valueOf(reserva.getQuarto().getNumero()).contains(procurado)
+                    || String.valueOf(reserva.getId()).equals(procurado)) {
+                lista.add(reserva);
+            }
+        }
+        return lista;
+    }
+
     /**
      * Lista as reservas de um cliente.
      */
@@ -283,4 +298,4 @@ public class ReservaDAOMemoria implements ReservaDAO {
             throw new IllegalArgumentException("Paginação inválida.");
     }
 
-}
+}

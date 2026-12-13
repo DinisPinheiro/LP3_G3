@@ -41,8 +41,8 @@ public class LoginController {
             return false;
         }
         try {
-            Optional<Utilizador> encontrado = utilizadorDAO.procurarPorUsername(username.trim())
-                    .filter(Utilizador::isAtivo)
+            // S9-01: o filtro de ativos é feito na consulta (WHERE Ativo = 1).
+            Optional<Utilizador> encontrado = utilizadorDAO.procurarAtivoPorUsername(username.trim())
                     .filter(u -> u.verificarPassword(password));
             encontrado.ifPresent(sessao::iniciar);
             return encontrado.isPresent();

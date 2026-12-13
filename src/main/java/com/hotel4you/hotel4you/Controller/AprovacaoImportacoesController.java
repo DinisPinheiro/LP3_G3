@@ -207,14 +207,10 @@ public class AprovacaoImportacoesController {
         Utilizador decisor = exigirDecisor();
         ImportacaoFornecedor importacao = obter(idImportacao);
         importacao.exigirPendente();
-        gestaoStock.darEntrada(lerEncomenda(importacao), conversoes, consumiveis, mesmoProduto);
+        EncomendaFornecedor encomenda = lerEncomenda(importacao);
         importacao.aprovar(decisor, LocalDateTime.now());
-        try {
-            importacaoDAO.guardarDecisao(importacao);
-        } catch (DAOException e) {
-            throw new AcessoDadosException("O material deu entrada em stock, mas não foi possível registar a "
-                    + "aprovação do ficheiro. Confirme o stock antes de tentar de novo. " + e.getMessage(), e);
-        }
+        // S9-04: entrada em stock e aprovação na mesma transação; se uma falhar, nenhuma fica gravada.
+        gestaoStock.darEntrada(encomenda, conversoes, consumiveis, mesmoProduto, importacao, importacaoDAO);
     }
 
     /**

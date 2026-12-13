@@ -42,8 +42,8 @@ public class ImportacaoDAOSQL implements ImportacaoDAO {
                 conn.commit();
                 importacao.setId(id);
                 return importacao;
-            } catch (SQLException e) {
-                conn.rollback();
+            } catch (SQLException | RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: sem esconder o erro original
                 throw e;
             }
         } catch (SQLException e) {
@@ -173,20 +173,30 @@ public class ImportacaoDAOSQL implements ImportacaoDAO {
 
     @Override
     public void guardarDecisao(ImportacaoFornecedor importacao) {
-        String sql = "UPDATE dbo.ImportacaoFornecedor SET Estado = ?, IdDecisor = ?, DataDecisao = ? "
-                + "WHERE IdImportacao = ? AND Estado = 'PENDENTE'";
         try (Connection conn = DBConnection.getConnection()) {
-            int linhas = SqlUtil.executar(conn, sql, ps -> {
-                ps.setString(1, importacao.getEstado().name());
-                ps.setInt(2, importacao.getIdDecisor());
-                SqlUtil.definirDataHora(ps, 3, importacao.getDataDecisao());
-                ps.setInt(4, importacao.getId());
-            });
-            if (linhas == 0) {
-                throw new DAOException("O ficheiro não existe ou já foi aprovado ou rejeitado por outro utilizador.");
-            }
+            guardarDecisao(conn, importacao);
         } catch (SQLException e) {
             throw new DAOException("Não foi possível guardar a decisão sobre o ficheiro.", e);
+        }
+    }
+
+    /**
+     * Guarda a decisão com a ligação {@code conn}, dentro da transação de quem chama (ex.: a aprovação com
+     * entrada em stock, S9-04). Só muda um ficheiro que ainda esteja pendente.
+     *
+     * @throws DAOException se o ficheiro não existir ou já tiver sido aprovado ou rejeitado
+     */
+    static void guardarDecisao(Connection conn, ImportacaoFornecedor importacao) throws SQLException {
+        String sql = "UPDATE dbo.ImportacaoFornecedor SET Estado = ?, IdDecisor = ?, DataDecisao = ? "
+                + "WHERE IdImportacao = ? AND Estado = 'PENDENTE'";
+        int linhas = SqlUtil.executar(conn, sql, ps -> {
+            ps.setString(1, importacao.getEstado().name());
+            ps.setInt(2, importacao.getIdDecisor());
+            SqlUtil.definirDataHora(ps, 3, importacao.getDataDecisao());
+            ps.setInt(4, importacao.getId());
+        });
+        if (linhas == 0) {
+            throw new DAOException("O ficheiro não existe ou já foi aprovado ou rejeitado por outro utilizador.");
         }
     }
 

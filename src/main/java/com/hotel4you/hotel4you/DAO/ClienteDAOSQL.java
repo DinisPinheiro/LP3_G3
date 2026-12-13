@@ -9,10 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -146,6 +143,24 @@ public class ClienteDAOSQL implements ClienteDAO {
         }
     }
 
+    @Override
+    public List<Cliente> pesquisar(String pesquisa) {
+        String sql = "SELECT " + COLUNAS + " FROM dbo.Cliente" + filtro(pesquisa) + " ORDER BY Nome, IdCliente";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            preencherFiltro(ps, pesquisa);
+            List<Cliente> lista = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lista.add(mapear(rs));
+                }
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar os clientes.", e);
+        }
+    }
+
     private static List<Cliente> listarPagina(Connection conn, String pesquisa, int pagina, int tamanho)
             throws SQLException {
         String sql = "SELECT " + COLUNAS + " FROM dbo.Cliente" + filtro(pesquisa)
@@ -185,8 +200,8 @@ public class ClienteDAOSQL implements ClienteDAO {
         if (semPesquisa(pesquisa)) {
             return 1;
         }
-        ps.setString(1, "%" + escaparLike(pesquisa.trim().toLowerCase(Locale.ROOT)) + "%");
-        ps.setString(2, "%" + escaparLike(pesquisa.replaceAll("\\s+", "").toLowerCase(Locale.ROOT)) + "%");
+        ps.setString(1, "%" + SqlUtil.escaparLike(pesquisa.trim().toLowerCase(Locale.ROOT)) + "%");
+        ps.setString(2, "%" + SqlUtil.escaparLike(pesquisa.replaceAll("\\s+", "").toLowerCase(Locale.ROOT)) + "%");
         return 3;
     }
 
@@ -194,28 +209,6 @@ public class ClienteDAOSQL implements ClienteDAO {
         return pesquisa == null || pesquisa.isBlank();
     }
 
-    /** Impede que %, _ e [ escritos pelo utilizador funcionem como caracteres especiais do LIKE. */
-    private static String escaparLike(String texto) {
-        return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("[", "\\[");
-    }
-
-    /** Lê vários clientes de uma vez, com a ligação {@code conn} (S7-05). */
-    static Map<Integer, Cliente> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
-        Map<Integer, Cliente> lidos = new HashMap<>();
-        SqlUtil.emLotes(ids, (lote, marcas) -> {
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT " + COLUNAS + " FROM dbo.Cliente WHERE IdCliente IN (" + marcas + ")")) {
-                SqlUtil.preencherIds(ps, 1, lote);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        Cliente cliente = mapear(rs);
-                        lidos.put(cliente.getId(), cliente);
-                    }
-                }
-            }
-        });
-        return lidos;
-    }
 
     private Optional<Cliente> procurarUm(String sql, SqlUtil.Preparador p) {
         try (Connection conn = DBConnection.getConnection()) {

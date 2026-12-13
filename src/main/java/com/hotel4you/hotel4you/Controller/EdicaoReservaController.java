@@ -72,15 +72,9 @@ public class EdicaoReservaController {
             throw new IllegalStateException("O stock não está disponível neste ecrã.");
         }
         Reserva reserva = consultarReserva(idReserva);
-        Artigo artigo = null;
-        for (Artigo doStock : stockDAO.listarArtigos()) {
-            if (doStock.getId() == idArtigo) {
-                artigo = doStock;
-            }
-        }
-        if (artigo == null) {
-            throw new IllegalArgumentException("Escolha um produto que exista em stock.");
-        }
+        // S9-01: lê só o artigo pedido (WHERE IdArtigo = ?), em vez de ler o stock todo e procurar aqui.
+        Artigo artigo = stockDAO.procurarArtigo(idArtigo)
+                .orElseThrow(() -> new IllegalArgumentException("Escolha um produto que exista em stock."));
         if (quantidade > 0) {
             artigo.exigirUnidadePrincipal();   // S7-02: as reservas contam na unidade principal
         }

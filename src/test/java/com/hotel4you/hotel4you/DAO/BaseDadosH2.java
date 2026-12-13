@@ -39,7 +39,10 @@ public final class BaseDadosH2 implements BaseDadosTeste {
         this.configAnterior = System.getProperty(DBConnection.PROPRIEDADE_FICHEIRO);
         try {
             this.ficheiroConfig = Files.createTempFile("hotel4you-teste", ".properties");
-            Files.writeString(ficheiroConfig, "db.url=" + url + System.lineSeparator(), StandardCharsets.UTF_8);
+            // Os DAO ligam-se através do ContadorJdbc, que conta as ligações e as consultas (S9-01).
+            ContadorJdbc.registar();
+            Files.writeString(ficheiroConfig, "db.url=" + ContadorJdbc.PREFIXO + url + System.lineSeparator(),
+                    StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

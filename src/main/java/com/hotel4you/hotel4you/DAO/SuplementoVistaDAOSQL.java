@@ -18,6 +18,9 @@ import java.util.Objects;
  */
 public class SuplementoVistaDAOSQL implements SuplementoVistaDAO {
 
+    private static final java.util.logging.Logger LOG =
+            java.util.logging.Logger.getLogger(SuplementoVistaDAOSQL.class.getName());
+
     @Override
     public Map<Vista, BigDecimal> listar() {
         Map<Vista, BigDecimal> valores = new EnumMap<>(Vista.class);
@@ -31,7 +34,8 @@ public class SuplementoVistaDAOSQL implements SuplementoVistaDAO {
                 try {
                     valores.put(Vista.valueOf(rs.getString("Vista")), rs.getBigDecimal("Valor"));
                 } catch (IllegalArgumentException e) {
-                    // vista desconhecida na base de dados: ignora-se
+                    // Vista que a aplicação não conhece: não conta, mas fica o aviso (S9-04).
+                    LOG.warning("Vista desconhecida ignorada: " + rs.getString("Vista"));
                 }
             }
             return valores;

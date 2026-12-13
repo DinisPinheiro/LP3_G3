@@ -1,6 +1,8 @@
 package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
@@ -90,6 +92,64 @@ public class UtilizadorDAOSQL implements UtilizadorDAO {
         }
         return procurarUm("SELECT " + COLUNAS + " FROM dbo.Utilizador WHERE Username = ?",
                 ps -> ps.setString(1, username.trim()));
+    }
+
+    @Override
+    public Optional<Utilizador> procurarAtivoPorUsername(String username) {
+        if (username == null) {
+            return Optional.empty();
+        }
+        return procurarUm("SELECT " + COLUNAS + " FROM dbo.Utilizador WHERE Username = ? AND Ativo = 1",
+                ps -> ps.setString(1, username.trim()));
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Uma só consulta: o gestor junta-se aos cartões mestre 1 e 2; os outros ao cartão com o seu id.
+     * Se um funcionário tiver mais de um cartão, fica o mais recente (o de maior id).
+     */
+    @Override
+    public List<FuncionarioComCartao> listarComCartoes() {
+        String sql = "SELECT u.IdUtilizador, u.Username, u.PasswordHash, u.Nome, u.Perfil, u.Ativo, "
+                + "c.IdCartao AS C1Id, c.Numero AS C1Numero, c.Mestre AS C1Mestre, c.Ativo AS C1Ativo, "
+                + "c.IdUtilizador AS C1Dono, "
+                + "m.IdCartao AS C2Id, m.Numero AS C2Numero, m.Mestre AS C2Mestre, m.Ativo AS C2Ativo, "
+                + "m.IdUtilizador AS C2Dono "
+                + "FROM dbo.Utilizador u "
+                + "LEFT JOIN dbo.CartaoMagnetico c ON (u.Perfil = 'GESTOR' AND c.Numero = 1) "
+                + "OR (u.Perfil <> 'GESTOR' AND c.IdUtilizador = u.IdUtilizador) "
+                + "LEFT JOIN dbo.CartaoMagnetico m ON u.Perfil = 'GESTOR' AND m.Numero = 2 "
+                + "ORDER BY u.IdUtilizador, c.IdCartao DESC";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            List<FuncionarioComCartao> lista = new ArrayList<>();
+            int anterior = 0;
+            while (rs.next()) {
+                Utilizador utilizador = mapear(rs);
+                if (utilizador.getId() == anterior) {
+                    continue;   // cartão mais antigo do mesmo funcionário
+                }
+                anterior = utilizador.getId();
+                lista.add(new FuncionarioComCartao(utilizador, cartao(rs, "C1"), cartao(rs, "C2")));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar os utilizadores.", e);
+        }
+    }
+
+    /** O cartão das colunas com o prefixo dado, ou {@code null} se o LEFT JOIN não encontrou nenhum. */
+    private static CartaoMagnetico cartao(ResultSet rs, String prefixo) throws SQLException {
+        int id = rs.getInt(prefixo + "Id");
+        if (rs.wasNull()) {
+            return null;
+        }
+        int dono = rs.getInt(prefixo + "Dono");
+        Integer idDono = rs.wasNull() ? null : dono;
+        return new CartaoMagnetico(id, rs.getInt(prefixo + "Numero"), rs.getBoolean(prefixo + "Mestre"),
+                rs.getBoolean(prefixo + "Ativo"), idDono);
     }
 
     @Override

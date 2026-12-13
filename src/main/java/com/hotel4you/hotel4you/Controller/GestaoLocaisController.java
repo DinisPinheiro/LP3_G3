@@ -74,9 +74,8 @@ public class GestaoLocaisController {
     public List<Servico> consultarServicosDoLocal(String codigo) {
         exigirGestor();
         String procurado = codigo == null ? "" : codigo.trim().toUpperCase(Locale.ROOT);
-        return servicoDAO.listarTodos().stream()
-                .filter(s -> s.temLocal() && s.getLocal().getCodigo().equals(procurado))
-                .toList();
+        // S9-01: o filtro pelo local é feito no WHERE da consulta.
+        return servicoDAO.listarPorLocal(procurado);
     }
 
     /**

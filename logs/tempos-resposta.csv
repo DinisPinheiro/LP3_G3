@@ -9,3 +9,22 @@ data_hora;rede;operacao;resultado;total_ms;ligacao_ms;consulta_ms;ligacoes_novas
 2026-11-29 16:16:16;não indicada;Reservas ativas;ok;486;0;486;0;2
 2026-11-29 16:16:18;não indicada;Reservas para editar;ok;1327;0;1327;0;1
 2026-11-29 16:16:25;não indicada;Configuração de quartos;ok;838;1;837;0;7
+2026-12-07 18:20:30;não indicada;Verificar ligação à base de dados;ok;1426;1213;213;1;0
+2026-12-07 18:20:52;não indicada;Login;ok;480;196;284;0;1
+2026-12-07 18:20:57;não indicada;Pesquisa de clientes (sugestões);ok;451;0;451;0;1
+2026-12-07 18:21:15;não indicada;Sugestões e queixas;erro;915;704;211;0;1
+2026-12-07 18:21:16;não indicada;Pesquisa de clientes (sugestões);ok;228;0;228;0;1
+2026-12-07 18:21:17;não indicada;Sugestões e queixas;erro;165;0;165;0;1
+2026-12-07 18:21:21;não indicada;Pesquisa de clientes (sugestões);ok;420;0;420;0;1
+2026-12-07 18:21:26;não indicada;Reservas do cliente (sugestões);ok;1439;0;1439;0;1
+2026-12-07 18:21:30;não indicada;Reservas do cliente (sugestões);ok;1774;0;1774;0;1
+2026-12-07 18:21:38;não indicada;Registar sugestão ou queixa;erro;410;0;410;0;1
+2026-12-07 18:21:46;não indicada;Registar sugestão ou queixa;erro;334;0;334;0;1
+2026-12-07 18:21:54;não indicada;Registar sugestão ou queixa;ok;609;0;609;0;2
+2026-12-07 18:21:57;não indicada;Sugestões e queixas;erro;195;0;195;0;1
+2026-12-07 18:22:03;não indicada;Sugestões e queixas;erro;283;0;283;0;1
+2026-12-07 18:22:06;não indicada;Sugestões e queixas;erro;165;0;165;0;1
+2026-12-07 18:25:39;não indicada;Verificar ligação à base de dados;ok;1385;1098;287;1;0
+2026-12-07 18:27:09;não indicada;Login;ok;761;309;452;0;1
+2026-12-07 18:28:11;não indicada;Pesquisa de clientes (sugestões);ok;1672;828;844;0;1
+2026-12-07 18:28:11;não indicada;Sugestões e queixas;ok;539;0;539;0;1
