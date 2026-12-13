@@ -100,6 +100,9 @@ public class ConfiguracaoTipoQuartoDAOSQL implements ConfiguracaoTipoQuartoDAO {
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
                 throw new DAOException("Não foi possível guardar a configuração do tipo de quarto.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível guardar a configuração do tipo de quarto.", e);

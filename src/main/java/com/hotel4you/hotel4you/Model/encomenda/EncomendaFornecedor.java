@@ -48,6 +48,7 @@ public record EncomendaFornecedor(String numero, LocalDate data, FornecedorEncom
         for (LinhaEncomenda linha : linhas) {
             String prefixo = "Linha " + linha.numero() + ": ";
             limitar(linha.codigoProduto(), MAX_CODIGO_PRODUTO, prefixo + "o código do produto");
+            limitar(linha.descricao(), 500, prefixo + "a descrição");
             limitar(linha.precoUnitario().preco().moeda(), MAX_MOEDA, prefixo + "a moeda");
             if (linha.precoUnitario().preco().valor().signum() < 0) {
                 throw new IllegalArgumentException(prefixo + "o preço unitário não pode ser negativo.");

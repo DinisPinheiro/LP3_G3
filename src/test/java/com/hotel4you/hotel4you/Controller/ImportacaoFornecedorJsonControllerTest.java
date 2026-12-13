@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.DAO.FornecedorDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAOMemoria;
@@ -53,7 +54,7 @@ class ImportacaoFornecedorJsonControllerTest {
         importacoes = new ImportacaoDAOMemoria();
         sessao = new Sessao();
         controller = new ImportacaoFornecedorController(importacoes, fornecedores,
-                new GestaoXsdController(new XsdDAOMemoria(), sessao), sessao);
+                new GestaoXsdController(new XsdDAOMemoria(), sessao), sessao, new PastaImportacoes(pasta.resolve("importacoes")));
         contaLindustrie = criarFornecedor("lindustrie", "L'industrie Alimentaire", CODIGO_LINDUSTRIE);
         // Sem XSD importado: o JSON não precisa dele.
         sessao.iniciar(contaLindustrie);
@@ -90,7 +91,7 @@ class ImportacaoFornecedorJsonControllerTest {
         assertEquals(EstadoImportacao.PENDENTE, enviada.getEstado());
         assertEquals(FormatoFicheiro.JSON, enviada.getFormato());
         assertEquals("X012X", enviada.getNumeroEncomenda());
-        assertEquals("LIndustrie.json", enviada.getNomeFicheiro());
+        assertTrue(enviada.getNomeFicheiro().matches(".+_\\d{8}_\\d{6}\\.json"));
         assertTrue(enviada.getId() > 0);
         assertEquals(1, controller.listarMinhasImportacoes().size());
         assertEquals(FormatoFicheiro.JSON, controller.listarMinhasImportacoes().get(0).getFormato());
@@ -101,7 +102,7 @@ class ImportacaoFornecedorJsonControllerTest {
         ImportacaoFornecedor enviada = controller.enviar(json("LIndustrie.json"), false);
 
         assertTrue(java.util.Arrays.equals(Files.readAllBytes(json("LIndustrie.json")),
-                importacoes.procurarPorId(enviada.getId()).orElseThrow().getConteudo()));
+                Files.readAllBytes(pasta.resolve("importacoes").resolve(enviada.getNomeFicheiro()))));
     }
 
     @Test

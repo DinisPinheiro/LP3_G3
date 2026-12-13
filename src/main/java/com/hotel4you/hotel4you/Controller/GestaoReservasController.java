@@ -18,7 +18,6 @@ import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
-import com.hotel4you.hotel4you.Utils.Utils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -28,10 +27,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /**
  * Criação, consulta, cancelamento e eliminação de reservas na receção.
@@ -117,9 +114,8 @@ public class GestaoReservasController {
      */
     public List<Artigo> consultarProdutosDisponiveis() {
         exigirRececao();
-        return stockDAO.listarArtigos().stream()
-                .filter(artigo -> artigo.getQuantidadeDisponivel() > 0)
-                .collect(Collectors.toList());
+        // S9-01: o filtro "com stock disponível" é feito no WHERE da consulta.
+        return stockDAO.listarArtigosDisponiveis();
     }
 
     /**
@@ -273,16 +269,8 @@ public class GestaoReservasController {
      */
     public List<Reserva> consultarReservas(String pesquisa) {
         exigirRececao();
-        List<Reserva> reservas = reservaDAO.listarTodos();
-        if (!Utils.estaPreenchido(pesquisa)) {
-            return reservas;
-        }
-        String texto = pesquisa.trim().toLowerCase(Locale.ROOT);
-        return reservas.stream()
-                .filter(r -> r.getCliente().getNome().toLowerCase(Locale.ROOT).contains(texto)
-                        || String.valueOf(r.getQuarto().getNumero()).contains(texto)
-                        || String.valueOf(r.getId()).equals(texto))
-                .collect(Collectors.toList());
+        // S9-01: o filtro é feito no WHERE da consulta, não aqui.
+        return reservaDAO.pesquisar(pesquisa);
     }
 
     /**

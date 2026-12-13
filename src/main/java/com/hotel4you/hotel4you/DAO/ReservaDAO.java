@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
@@ -82,11 +83,70 @@ public interface ReservaDAO extends DAO<Reserva> {
     void remover(int id);
 
     /**
+     * Guarda o check-in (S9-04): o cartão novo (ainda sem id) e a reserva já com o check-in feito no
+     * model (estado, data, cartão e produtos em uso). Ou fica tudo gravado ou nada.
+     * <p>
+     * A implementação SQL faz tudo numa só transação e não usa o {@code cartaoDAO}. Esta, por omissão
+     * (DAO em memória dos testes), guarda o cartão com o {@code cartaoDAO} e apaga-o se a reserva falhar.
+     *
+     * @param reserva   reserva com o check-in feito no model
+     * @param cartaoDAO onde o cartão é guardado (só nos DAO sem transações)
+     * @throws DAOException se não for possível guardar; nada fica gravado
+     */
+    default void registarCheckIn(Reserva reserva, CartaoDAO cartaoDAO) {
+        CartaoMagnetico guardado = cartaoDAO.inserir(reserva.getCartao());
+        try {
+            atualizar(reserva);
+        } catch (RuntimeException e) {
+            try {
+                cartaoDAO.remover(guardado.getId());
+            } catch (RuntimeException limpeza) {
+                e.addSuppressed(limpeza);   // o erro a mostrar é o original
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Guarda o check-out (S9-04): o cartão desativado, a reserva e as saídas de stock dos consumíveis
+     * gastos. Ou fica tudo gravado ou nada.
+     * <p>
+     * A implementação SQL faz tudo numa só transação e não usa o {@code cartaoDAO} nem o {@code stockDAO}.
+     * Esta, por omissão (DAO em memória dos testes), grava as três partes seguidas.
+     *
+     * @param reserva   reserva com o check-out feito no model
+     * @param consumos  saídas de stock dos consumíveis (pode ser vazia)
+     * @param cartaoDAO onde o cartão é atualizado (só nos DAO sem transações)
+     * @param stockDAO  onde as saídas são registadas (só nos DAO sem transações); pode ser null sem consumos
+     * @throws DAOException se não for possível guardar; nada fica gravado
+     */
+    default void registarCheckOut(Reserva reserva, List<MovimentoStock> consumos, CartaoDAO cartaoDAO,
+                                  StockDAO stockDAO) {
+        if (reserva.getCartao() != null) {
+            cartaoDAO.atualizar(reserva.getCartao());
+        }
+        atualizar(reserva);
+        if (!consumos.isEmpty()) {
+            stockDAO.registarSaidas(consumos);
+        }
+    }
+
+    /**
      * @param idCliente identificador do cliente
      * @return reservas do cliente, da mais recente para a mais antiga
      * @throws DAOException se não for possível ler
      */
     List<Reserva> listarPorCliente(int idCliente);
+
+    /**
+     * Pesquisa reservas pelo nome do cliente (parte do nome, sem distinguir maiúsculas), pelo número do
+     * quarto (parte do número) ou pelo número da reserva (S9-01: o filtro é feito na base de dados).
+     *
+     * @param texto texto a procurar; vazio ou nulo devolve todas
+     * @return as reservas encontradas, da mais recente para a mais antiga
+     * @throws DAOException se não for possível ler
+     */
+    List<Reserva> pesquisar(String texto);
 
     /**
      * @param idQuarto    identificador do quarto

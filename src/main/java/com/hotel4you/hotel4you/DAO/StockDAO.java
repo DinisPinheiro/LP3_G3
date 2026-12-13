@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.Fornecedor;
+import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 
@@ -46,12 +47,53 @@ public interface StockDAO {
     void registarEntrada(Fornecedor fornecedor, EncomendaFornecedor encomenda, List<MovimentoStock> entradas);
 
     /**
+     * Dá entrada em stock do material de um ficheiro importado e guarda a aprovação do ficheiro, tudo ou
+     * nada (S9-04): se o ficheiro já tiver sido aprovado ou rejeitado, o material não dá entrada.
+     * <p>
+     * A implementação SQL faz tudo numa só transação e não usa o {@code importacaoDAO}. Esta, por omissão
+     * (DAO em memória dos testes), faz os dois passos seguidos.
+     *
+     * @param fornecedor    fornecedor da encomenda
+     * @param encomenda     encomenda lida do ficheiro
+     * @param entradas      movimentos do tipo {@code ENTRADA}, um por linha da encomenda
+     * @param aprovada      o ficheiro, já aprovado no model (decisor e data)
+     * @param importacaoDAO onde a decisão é guardada (só nos DAO sem transações)
+     * @throws DAOException se não for possível guardar ou o ficheiro já não estiver pendente; nada fica gravado
+     */
+    default void registarEntradaAprovada(Fornecedor fornecedor, EncomendaFornecedor encomenda,
+                                         List<MovimentoStock> entradas, ImportacaoFornecedor aprovada,
+                                         ImportacaoDAO importacaoDAO) {
+        registarEntrada(fornecedor, encomenda, entradas);
+        importacaoDAO.guardarDecisao(aprovada);
+    }
+
+    /**
      * @return todos os artigos com o stock real, a quantidade em uso nas reservas com check-in
      *         (para o stock disponível; S7-01: o stock só baixa no check-in), se é consumível, o fornecedor e o último preço e taxa,
      *         e a quantidade de cada fornecedor (S9-06), ordenados por nome
      * @throws DAOException se não for possível ler
      */
     List<Artigo> listarArtigos();
+
+    /**
+     * Artigos que ainda têm stock disponível (stock real menos o que está em uso nas reservas com
+     * check-in), ordenados por nome. S9-01: na base de dados o filtro é feito no {@code WHERE}.
+     *
+     * @return os artigos com stock disponível
+     * @throws DAOException se não for possível ler
+     */
+    default List<Artigo> listarArtigosDisponiveis() {
+        return listarArtigos().stream().filter(artigo -> artigo.getQuantidadeDisponivel() > 0).toList();
+    }
+
+    /**
+     * @param id identificador do artigo
+     * @return o artigo, com os mesmos dados que {@link #listarArtigos()}, se existir
+     * @throws DAOException se não for possível ler
+     */
+    default java.util.Optional<Artigo> procurarArtigo(int id) {
+        return listarArtigos().stream().filter(artigo -> artigo.getId() == id).findFirst();
+    }
 
     /**
      * Regista saídas de stock (S6-04) e consumos no check-out (S6-05), tudo ou nada: cada movimento

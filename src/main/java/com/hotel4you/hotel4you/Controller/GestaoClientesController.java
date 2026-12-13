@@ -6,12 +6,10 @@ import com.hotel4you.hotel4you.Model.Pagina;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 import com.hotel4you.hotel4you.Utils.Utils;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 /**
  * Registo e consulta de clientes na receção (S3-02).
@@ -82,17 +80,8 @@ public class GestaoClientesController {
      */
     public List<Cliente> consultarClientes(String pesquisa) {
         exigirRececao();
-        List<Cliente> clientes = clienteDAO.listarTodos();
-        if (Utils.estaPreenchido(pesquisa)) {
-            String nome = pesquisa.trim().toLowerCase(Locale.ROOT);
-            String documento = normalizarDocumento(pesquisa).toLowerCase(Locale.ROOT);
-            clientes = clientes.stream()
-                    .filter(c -> c.getNome().toLowerCase(Locale.ROOT).contains(nome)
-                            || c.getDocumento().toLowerCase(Locale.ROOT).contains(documento))
-                    .collect(Collectors.toList());
-        }
-        clientes.sort(Comparator.comparing(Cliente::getNome, String.CASE_INSENSITIVE_ORDER));
-        return clientes;
+        // S9-01: o filtro e a ordem são feitos na consulta (WHERE ... LIKE, ORDER BY Nome).
+        return clienteDAO.pesquisar(pesquisa);
     }
 
     /**

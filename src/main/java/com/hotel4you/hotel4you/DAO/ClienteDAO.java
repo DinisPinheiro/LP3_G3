@@ -64,6 +64,22 @@ public interface ClienteDAO extends DAO<Cliente> {
     }
 
     /**
+     * Pesquisa clientes por parte do nome ou do NIF/documento, por ordem alfabética do nome. S9-01: os
+     * DAO sobre bases de dados fazem o filtro no {@code WHERE} da consulta.
+     *
+     * @param pesquisa texto a procurar; vazio ou nulo devolve todos
+     * @return os clientes que correspondem à pesquisa
+     * @throws DAOException se não for possível ler
+     */
+    default List<Cliente> pesquisar(String pesquisa) {
+        return listarTodos().stream()
+                .filter(cliente -> corresponde(cliente, pesquisa))
+                .sorted(Comparator.comparing(Cliente::getNome, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingInt(Cliente::getId))
+                .toList();
+    }
+
+    /**
      * Conta os clientes da pesquisa e lê a página pedida, de uma só vez (S7-05). Se a página pedida já
      * não existir (por exemplo, a pesquisa ficou com menos resultados), devolve a última. Os DAO sobre
      * bases de dados fazem a contagem e a página na mesma ligação, para poupar uma ida ao servidor.

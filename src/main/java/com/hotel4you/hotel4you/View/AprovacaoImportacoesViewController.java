@@ -28,7 +28,9 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.GridPane;
+import javafx.stage.FileChooser;
 
+import java.io.File;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -123,6 +125,8 @@ public class AprovacaoImportacoesViewController {
     private Button botaoAprovar;
     @FXML
     private Button botaoRejeitar;
+    @FXML
+    private Button botaoDescarregar;
 
     /**
      * @param controller controller que lista, aprova e rejeita os ficheiros
@@ -414,6 +418,28 @@ public class AprovacaoImportacoesViewController {
                 erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
 
+    @FXML
+    private void onDescarregar() {
+        ImportacaoFornecedor selecionada = tabelaImportacoes.getSelectionModel().getSelectedItem();
+        if (selecionada == null) {
+            return;
+        }
+        FileChooser escolha = new FileChooser();
+        escolha.setTitle("Guardar o ficheiro original");
+        escolha.setInitialFileName(selecionada.getNomeFicheiro());
+        File destino = escolha.showSaveDialog(labelMensagem.getScene().getWindow());
+        if (destino == null) {
+            return;
+        }
+        SegundoPlano.gravar(labelMensagem, "Descarregar ficheiro",
+                () -> {
+                    controller.descarregar(selecionada.getId(), destino.toPath());
+                    return null;
+                },
+                semResultado -> mostrar("Ficheiro guardado em " + destino.getAbsolutePath(), COR_SUCESSO),
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
+    }
+
     private void mostrarSelecionada(ImportacaoFornecedor importacao) {
         limparDetalhe();
         int pedido = ++ultimoDetalhe;
@@ -423,6 +449,7 @@ public class AprovacaoImportacoesViewController {
         boolean pendente = importacao.getEstado() == EstadoImportacao.PENDENTE;
         botaoAprovar.setDisable(!pendente);
         botaoRejeitar.setDisable(!pendente);
+        botaoDescarregar.setDisable(false);
         labelCabecalho.setText("A carregar...");
         SegundoPlano.executar("Conteúdo do ficheiro do fornecedor", () -> controller.consultarEncomenda(importacao.getId()),
                 encomenda -> {
@@ -464,6 +491,7 @@ public class AprovacaoImportacoesViewController {
     private void limparDetalhe() {
         botaoAprovar.setDisable(true);
         botaoRejeitar.setDisable(true);
+        botaoDescarregar.setDisable(true);
         labelCabecalho.setText("");
         labelTotais.setText("");
         tabelaLinhas.getItems().clear();

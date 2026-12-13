@@ -4,14 +4,13 @@ import com.hotel4you.hotel4you.DAO.CartaoDAO;
 import com.hotel4you.hotel4you.DAO.DAOException;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAO;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -26,19 +25,6 @@ public class GestaoFuncionariosController {
     /** Perfis dos funcionários do hotel, que recebem cartões ao serem criados (S6-06). */
     private static final Set<Perfil> PERFIS_COM_CARTAO = EnumSet.of(
             Perfil.GESTOR, Perfil.RECECIONISTA, Perfil.EMPRESA_RESTAURACAO, Perfil.FUNCIONARIO);
-
-    /**
-     * Um utilizador com os seus cartões, para a lista de funcionários.
-     *
-     * @param funcionario o utilizador
-     * @param cartao      o cartão do funcionário, ou {@code null} se não tiver (ex.: o fornecedor)
-     * @param segundoCartao segundo cartão partilhado do gestor
-     */
-    public record FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao, CartaoMagnetico segundoCartao) {
-        public FuncionarioComCartao(Utilizador funcionario, CartaoMagnetico cartao) {
-            this(funcionario, cartao, null);
-        }
-    }
 
     private final UtilizadorDAO utilizadorDAO;
     private final CartaoDAO cartaoDAO;
@@ -178,31 +164,16 @@ public class GestaoFuncionariosController {
         exigirGestor();
 
         try {
-            Map<Integer, CartaoMagnetico> cartoesPorUtilizador = new HashMap<>();
-            if (cartaoDAO != null) {
-                for (CartaoMagnetico cartao : cartaoDAO.listarTodos()) {
-                    if (cartao.getIdUtilizador() != null) {
-                        cartoesPorUtilizador.put(cartao.getIdUtilizador(), cartao);
-                    }
+            if (cartaoDAO == null) {
+                // Sem acesso aos cartões (ex.: testes sem cartões): só os utilizadores.
+                List<FuncionarioComCartao> semCartoes = new ArrayList<>();
+                for (Utilizador utilizador : utilizadorDAO.listarTodos()) {
+                    semCartoes.add(new FuncionarioComCartao(utilizador, null));
                 }
+                return semCartoes;
             }
-
-            CartaoMagnetico mestre1 = null;
-            CartaoMagnetico mestre2 = null;
-            if (cartaoDAO != null) {
-                mestre1 = cartaoDAO.procurarPorNumero(1).orElse(null);
-                mestre2 = cartaoDAO.procurarPorNumero(2).orElse(null);
-            }
-
-            List<FuncionarioComCartao> lista = new ArrayList<>();
-            for (Utilizador utilizador : utilizadorDAO.listarTodos()) {
-                if (utilizador.getPerfil() == Perfil.GESTOR) {
-                    lista.add(new FuncionarioComCartao(utilizador, mestre1, mestre2));
-                } else {
-                    lista.add(new FuncionarioComCartao(utilizador, cartoesPorUtilizador.get(utilizador.getId())));
-                }
-            }
-            return lista;
+            // S9-01: utilizadores e cartões numa só consulta (JOIN), em vez de 4 consultas juntas aqui.
+            return utilizadorDAO.listarComCartoes();
         } catch (DAOException e) {
             throw new AcessoDadosException(e.getMessage(), e);
         }
@@ -267,4 +238,4 @@ public class GestaoFuncionariosController {
                     "Apenas um Gestor pode aceder à gestão de funcionários.");
         }
     }
-}
+}

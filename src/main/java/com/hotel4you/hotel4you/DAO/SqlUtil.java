@@ -1,5 +1,7 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.DAO.db.DBConnection;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -24,6 +26,12 @@ final class SqlUtil {
     @FunctionalInterface
     interface Preparador {
         void preparar(PreparedStatement ps) throws SQLException;
+    }
+
+    /** Trabalho feito dentro de uma transação, com a ligação dessa transação (S9-04). */
+    @FunctionalInterface
+    interface Transacao<T> {
+        T executar(Connection conn) throws SQLException;
     }
 
     /** Lê um lote de ids com uma consulta {@code ... IN (marcas)}. */
@@ -136,12 +144,60 @@ final class SqlUtil {
         return false;
     }
 
+    /**
+     * Corre um trabalho numa transação (S9-04): uma ligação, {@code commit} no fim e {@code rollback} se
+     * alguma parte falhar, por isso ou fica tudo gravado ou nada. Um {@link SQLException} passa a
+     * {@link DAOException} com a mensagem dada; as outras exceções (ex.: "stock insuficiente") passam
+     * como estão, depois do rollback.
+     *
+     * @param mensagemErro mensagem do {@link DAOException} se a base de dados falhar
+     * @param trabalho     o que fazer na transação, com a ligação recebida
+     * @param <T>          tipo do resultado
+     * @return o resultado do trabalho
+     * @throws DAOException se a base de dados falhar (nada fica gravado)
+     */
+    static <T> T emTransacao(String mensagemErro, Transacao<T> trabalho) {
+        try (Connection conn = DBConnection.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                T resultado = trabalho.executar(conn);
+                conn.commit();
+                return resultado;
+            } catch (SQLException e) {
+                reverter(conn, e);
+                throw new DAOException(mensagemErro, e);
+            } catch (RuntimeException e) {
+                reverter(conn, e);
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new DAOException(mensagemErro, e);
+        }
+    }
+
     /** Desfaz a transação em curso sem esconder o erro original. */
-    static void reverter(Connection conn, SQLException original) {
+    static void reverter(Connection conn, Exception original) {
         try {
             conn.rollback();
         } catch (SQLException e) {
             original.addSuppressed(e);
+        }
+    }
+
+    /**
+     * Impede que %, _ e [ escritos pelo utilizador funcionem como caracteres especiais do LIKE
+     * (a consulta tem de usar {@code ESCAPE '\\'}).
+     */
+    static String escaparLike(String texto) {
+        return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("[", "\\[");
+    }
+
+    /** @return o texto como número inteiro, ou {@code null} se não for um número (ex.: numa pesquisa) */
+    static Integer inteiroOuNulo(String texto) {
+        try {
+            return Integer.valueOf(texto.trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

@@ -9,10 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -47,57 +44,82 @@ public class CartaoDAOSQL implements CartaoDAO {
     @Override
     public CartaoMagnetico inserir(CartaoMagnetico cartao) {
         try (Connection conn = DBConnection.getConnection()) {
-            int id;
-            try {
-                id = SqlUtil.inserirComId(conn, INSERIR_COM_DONO, ps -> {
-                    ps.setInt(1, cartao.getNumero());
-                    ps.setBoolean(2, cartao.isMestre());
-                    ps.setBoolean(3, cartao.isAtivo());
-                    if (cartao.getIdUtilizador() == null) {
-                        ps.setNull(4, Types.INTEGER);
-                    } else {
-                        ps.setInt(4, cartao.getIdUtilizador());
-                    }
-                });
-            } catch (SQLException e) {
-                if (e.getErrorCode() != ERRO_COLUNA_INEXISTENTE || cartao.isDeFuncionario()) {
-                    throw e;
-                }
-                // Sem a coluna IdUtilizador: guarda o cartão sem dono, como antes do S6-06.
-                id = SqlUtil.inserirComId(conn, INSERIR_SEM_DONO, ps -> {
-                    ps.setInt(1, cartao.getNumero());
-                    ps.setBoolean(2, cartao.isMestre());
-                    ps.setBoolean(3, cartao.isAtivo());
-                });
-            }
-            cartao.setId(id);
-            return cartao;
+            return inserir(conn, cartao);
         } catch (SQLException e) {
-            if (SqlUtil.violaUnicidade(e)) {
-                throw new DAOException("Já existe um cartão com o número " + cartao.getNumero() + ".", e);
-            }
             throw erro("Não foi possível guardar o cartão.", e);
         }
     }
 
+    /**
+     * Guarda um cartão com a ligação {@code conn} (dentro da transação de quem chama, ex.: o check-in, S9-04)
+     * e põe-lhe o id gerado.
+     *
+     * @return o cartão, já com id
+     * @throws DAOException se já existir um cartão com o mesmo número
+     */
+    static CartaoMagnetico inserir(Connection conn, CartaoMagnetico cartao) throws SQLException {
+        int id;
+        try {
+            id = SqlUtil.inserirComId(conn, INSERIR_COM_DONO, ps -> {
+                ps.setInt(1, cartao.getNumero());
+                ps.setBoolean(2, cartao.isMestre());
+                ps.setBoolean(3, cartao.isAtivo());
+                if (cartao.getIdUtilizador() == null) {
+                    ps.setNull(4, Types.INTEGER);
+                } else {
+                    ps.setInt(4, cartao.getIdUtilizador());
+                }
+            });
+        } catch (SQLException e) {
+            if (SqlUtil.violaUnicidade(e)) {
+                throw new DAOException("Já existe um cartão com o número " + cartao.getNumero() + ".", e);
+            }
+            if (e.getErrorCode() != ERRO_COLUNA_INEXISTENTE || cartao.isDeFuncionario()) {
+                throw e;
+            }
+            // Sem a coluna IdUtilizador: guarda o cartão sem dono, como antes do S6-06.
+            id = SqlUtil.inserirComId(conn, INSERIR_SEM_DONO, ps -> {
+                ps.setInt(1, cartao.getNumero());
+                ps.setBoolean(2, cartao.isMestre());
+                ps.setBoolean(3, cartao.isAtivo());
+            });
+        }
+        cartao.setId(id);
+        return cartao;
+    }
+
     @Override
     public void atualizar(CartaoMagnetico cartao) {
-        String sql = "UPDATE dbo.CartaoMagnetico SET Numero = ?, Mestre = ?, Ativo = ? WHERE IdCartao = ?";
         try (Connection conn = DBConnection.getConnection()) {
-            int linhas = SqlUtil.executar(conn, sql, ps -> {
+            atualizar(conn, cartao);
+        } catch (SQLException e) {
+            throw erro("Não foi possível atualizar o cartão.", e);
+        }
+    }
+
+    /**
+     * Atualiza um cartão com a ligação {@code conn} (dentro da transação de quem chama, ex.: o check-out).
+     *
+     * @throws DAOException se o cartão não existir ou o número já for de outro cartão
+     */
+    static void atualizar(Connection conn, CartaoMagnetico cartao) throws SQLException {
+        String sql = "UPDATE dbo.CartaoMagnetico SET Numero = ?, Mestre = ?, Ativo = ? WHERE IdCartao = ?";
+        int linhas;
+        try {
+            linhas = SqlUtil.executar(conn, sql, ps -> {
                 ps.setInt(1, cartao.getNumero());
                 ps.setBoolean(2, cartao.isMestre());
                 ps.setBoolean(3, cartao.isAtivo());
                 ps.setInt(4, cartao.getId());
             });
-            if (linhas == 0) {
-                throw new DAOException("O cartão com id " + cartao.getId() + " não existe.");
-            }
         } catch (SQLException e) {
             if (SqlUtil.violaUnicidade(e)) {
                 throw new DAOException("Já existe outro cartão com o número " + cartao.getNumero() + ".", e);
             }
-            throw erro("Não foi possível atualizar o cartão.", e);
+            throw e;
+        }
+        if (linhas == 0) {
+            throw new DAOException("O cartão com id " + cartao.getId() + " não existe.");
         }
     }
 
@@ -159,24 +181,6 @@ public class CartaoDAOSQL implements CartaoDAO {
         }
     }
 
-    /** Lê vários cartões de uma vez, com a ligação {@code conn} (S7-05). */
-    static Map<Integer, CartaoMagnetico> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
-        Map<Integer, CartaoMagnetico> lidos = new HashMap<>();
-        SqlUtil.emLotes(ids, (lote, marcas) -> comColunas(colunas -> {
-            String sql = "SELECT " + colunas + " FROM dbo.CartaoMagnetico WHERE IdCartao IN (" + marcas + ")";
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                SqlUtil.preencherIds(ps, 1, lote);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        CartaoMagnetico cartao = mapear(rs);
-                        lidos.put(cartao.getId(), cartao);
-                    }
-                }
-            }
-            return null;
-        }));
-        return lidos;
-    }
 
     private Optional<CartaoMagnetico> procurarUm(String condicao, SqlUtil.Preparador p) {
         try (Connection conn = DBConnection.getConnection()) {
@@ -234,4 +238,4 @@ public class CartaoDAOSQL implements CartaoDAO {
         return new CartaoMagnetico(rs.getInt("IdCartao"), rs.getInt("Numero"),
                 rs.getBoolean("Mestre"), rs.getBoolean("Ativo"), dono);
     }
-}
+}

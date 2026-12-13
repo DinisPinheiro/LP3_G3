@@ -20,9 +20,10 @@ public interface PassagemDAO {
      * Guarda uma passagem.
      *
      * @param passagem passagem a guardar (o local tem de existir em {@code dbo.LocalHotel})
+     * @return a passagem, já com o id gerado (S9-04: deixou de ser {@code void}, para se saber que ficou gravada)
      * @throws DAOException se não for possível guardar
      */
-    void inserir(Passagem passagem);
+    Passagem inserir(Passagem passagem);
 
     /**
      * @return todos os locais do hotel, pela ordem em que foram criados

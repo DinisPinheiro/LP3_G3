@@ -1,6 +1,5 @@
 package com.hotel4you.hotel4you.DAO;
 
-import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.Cliente;
 import com.hotel4you.hotel4you.Model.Pagina;
@@ -17,14 +16,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Testes do fecho das ligações nos DAO SQL usados pelos ecrãs que bloqueavam (S6-01): reservas ativas,
  * histórico, stock e fornecedores. Usam uma base de dados H2 em memória, nunca a base de dados do ISEP.
  * <p>
- * S7-05: com o pool, "fechar" uma ligação devolve-a ao pool. Por isso verifica-se que no fim nenhuma
- * ligação ficou em uso ({@link DBConnection#ligacoesEmUso()}).
+ * S9-02: sem pool, cada operação abre a sua ligação e fecha-a. Verifica-se que no fim nenhuma ligação
+ * ficou aberta no H2 e, com o {@link ContadorJdbc}, quantas ligações e consultas cada operação fez.
  */
 class LigacoesDAOTest {
 
@@ -81,12 +79,12 @@ class LigacoesDAOTest {
 
     @Test
     void paginaDeReservasAbreUmaSoLigacaoEVemCompleta() throws SQLException {
-        int antes = DBConnection.totalLigacoes();
+        int antes = ContadorJdbc.ligacoes();
 
         List<Reserva> pagina = reservaDAO.listarPorEstados(ATIVAS, 1, 10);
 
         // Antes da S6-01 esta página abria 1 + 3 (clientes) + 3 (quartos) + 1 (cartão) = 8 ligações.
-        assertEquals(1, DBConnection.totalLigacoes() - antes);
+        assertEquals(1, ContadorJdbc.ligacoes() - antes);
         assertEquals(8, pagina.size());
         for (Reserva reserva : pagina) {
             assertNotNull(reserva.getCliente().getNome());
@@ -95,26 +93,26 @@ class LigacoesDAOTest {
                 assertEquals(1001, reserva.getCartao().getNumero());
             }
         }
-        assertEquals(0, DBConnection.ligacoesEmUso());
+        assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
     void listaDeReservasFazAsMesmasConsultasSejamQuantasForemAsReservas() {
-        int antes = DBConnection.consultasFeitas();
+        int antes = ContadorJdbc.consultas();
         List<Reserva> quatro = reservaDAO.listarPorEstados(HISTORICO, 1, 10);
-        int consultasPara4 = DBConnection.consultasFeitas() - antes;
+        int consultasPara4 = ContadorJdbc.consultas() - antes;
 
-        antes = DBConnection.consultasFeitas();
+        antes = ContadorJdbc.consultas();
         List<Reserva> oito = reservaDAO.listarPorEstados(ATIVAS, 1, 10);
-        int consultasPara8 = DBConnection.consultasFeitas() - antes;
+        int consultasPara8 = ContadorJdbc.consultas() - antes;
 
         // S7-05: antes eram 1 + 2 por reserva + 1 por cliente, quarto e cartão (e 2 por quarto): 8 reservas
-        // davam mais de 30 consultas. Agora cada tipo é lido de uma vez (problema N+1 resolvido).
+        // davam mais de 30 consultas. S9-01: as reservas vêm com o cliente, o quarto e o cartão numa só
+        // consulta (JOIN); os serviços, os produtos e os equipamentos/produtos dos quartos são 4 consultas.
         assertEquals(4, quatro.size());
         assertEquals(8, oito.size());
-        // A única diferença é a consulta dos cartões: o histórico não tem nenhum para ler.
-        assertEquals(consultasPara4 + 1, consultasPara8);
-        assertTrue(consultasPara8 <= 8, "consultas: " + consultasPara8);
+        assertEquals(consultasPara4, consultasPara8);
+        assertEquals(5, consultasPara8);
     }
 
     @Test
@@ -155,24 +153,23 @@ class LigacoesDAOTest {
         assertEquals(600, stock.get(0).getQuantidadeDisponivel());
         assertEquals(1, fornecedorDAO.listarTodos().size());
 
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        // S7-05: as consultas seguidas reutilizam a mesma ligação ao servidor.
-        assertTrue(bd.ligacoesAbertas() <= 1);
+        // S9-02: cada operação fecha a sua ligação.
+        assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
-    void pesquisaDeClientesContaELePaginaNumaSoLigacao() {
-        int antes = DBConnection.totalLigacoes();
+    void pesquisaDeClientesContaELePaginaNumaSoLigacao() throws SQLException {
+        int antes = ContadorJdbc.ligacoes();
 
         Pagina<Cliente> pagina = clienteDAO.lerPagina("a", 0, 2);
 
         // S7-05: antes eram duas ligações (contar + listar) a cada tecla escrita na pesquisa.
-        assertEquals(1, DBConnection.totalLigacoes() - antes);
+        assertEquals(1, ContadorJdbc.ligacoes() - antes);
         assertEquals(3, pagina.total());
         assertEquals(2, pagina.itens().size());
         assertEquals("Ana Silva", pagina.itens().get(0).getNome());
         assertEquals(1, clienteDAO.lerPagina("a", 5, 2).numero());
-        assertEquals(0, DBConnection.ligacoesEmUso());
+        assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
@@ -182,6 +179,6 @@ class LigacoesDAOTest {
         assertThrows(DAOException.class, () -> clienteDAO.inserir(repetido));
         assertThrows(DAOException.class, () -> reservaDAO.remover(999));
 
-        assertEquals(0, DBConnection.ligacoesEmUso());
+        assertEquals(0, bd.ligacoesAbertas());
     }
 }

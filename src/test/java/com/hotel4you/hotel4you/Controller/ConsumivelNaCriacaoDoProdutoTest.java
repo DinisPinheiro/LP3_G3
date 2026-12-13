@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.DAO.FornecedorDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.StockDAOMemoria;
@@ -117,9 +118,9 @@ class ConsumivelNaCriacaoDoProdutoTest {
         FornecedorDAOMemoria fornecedores = new FornecedorDAOMemoria();
         ImportacaoDAOMemoria importacoes = new ImportacaoDAOMemoria();
         GestaoXsdController xsd = new GestaoXsdController(new XsdDAOMemoria(), sessao);
-        ImportacaoFornecedorController envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao);
+        ImportacaoFornecedorController envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
         AprovacaoImportacoesController aprovacao =
-                new AprovacaoImportacoesController(importacoes, controller, xsd, sessao);
+                new AprovacaoImportacoesController(importacoes, controller, xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
         Utilizador conta = utilizadores.inserir(Utilizador.novo("producthero", "segredo", "ProductHero",
                 Perfil.FORNECEDOR));
         fornecedores.inserir(new Fornecedor(0, "ProductHero", "11PT920", "", "", "", "", conta.getId()));

@@ -8,17 +8,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,11 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Testes da abertura e do fecho de ligações no {@link DBConnection} (S6-01) e do pool de ligações e dos
- * limites de tempo (S7-05). Usam uma base de dados H2 em memória, nunca a base de dados do ISEP.
- * <p>
- * Com o pool, o {@code close()} feito pelo DAO devolve a ligação ao pool: para o DAO a ligação fica
- * fechada, mas a ligação ao servidor continua aberta para ser reutilizada.
+ * Testes da ligação simples à base de dados (S9-02): cada operação abre a sua ligação e fecha-a no fim
+ * (try-with-resources), e uma falha de ligação dá uma mensagem clara e pode ser repetida. Usam uma base
+ * de dados H2 em memória, nunca a base de dados do ISEP.
  */
 class DBConnectionTest {
 
@@ -45,170 +41,63 @@ class DBConnectionTest {
 
     @AfterEach
     void apagarBaseDeDados() throws SQLException, IOException {
-        DBConnection.fecharTodas();
         bd.fechar();
     }
 
     // ---------- Abertura e fecho ----------
 
     @Test
-    void ligacaoEstaAbertaDuranteAOperacaoEFechadaParaODaoNoFim() throws SQLException {
+    void ligacaoEstaAbertaDuranteAOperacaoEFechadaNoFim() throws SQLException {
         Connection usada;
         try (Connection conn = DBConnection.getConnection()) {
             usada = conn;
             assertFalse(conn.isClosed());
             assertTrue(conn.isValid(2));
-            assertEquals(1, DBConnection.ligacoesEmUso());
             assertEquals(1, bd.ligacoesAbertas());
         }
+        // Sem pool: o close() fecha mesmo a ligação ao servidor.
         assertTrue(usada.isClosed());
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        // A ligação ao servidor fica guardada no pool para a operação seguinte.
-        assertEquals(1, DBConnection.ligacoesGuardadas());
-        assertEquals(1, bd.ligacoesAbertas());
-    }
-
-    @Test
-    void operacaoSeguinteReutilizaALigacaoSemAbrirOutraAoServidor() throws SQLException {
-        int pedidasAntes = DBConnection.totalLigacoes();
-        for (int i = 0; i < 5; i++) {
-            try (Connection conn = DBConnection.getConnection();
-                 Statement st = conn.createStatement();
-                 ResultSet rs = st.executeQuery("SELECT 1")) {
-                assertTrue(rs.next());
-            }
-        }
-        assertEquals(5, DBConnection.totalLigacoes() - pedidasAntes);
-        assertEquals(1, DBConnection.ligacoesAbertasAoServidor());
-        assertEquals(4, DBConnection.ligacoesReutilizadas());
-        assertEquals(1, bd.ligacoesAbertas());
-    }
-
-    @Test
-    void duasOperacoesAoMesmoTempoUsamLigacoesDiferentes() throws SQLException {
-        try (Connection primeira = DBConnection.getConnection();
-             Connection segunda = DBConnection.getConnection()) {
-            assertNotSame(primeira, segunda);
-            assertEquals(2, DBConnection.ligacoesEmUso());
-            assertEquals(2, bd.ligacoesAbertas());
-        }
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        assertEquals(2, DBConnection.ligacoesGuardadas());
-    }
-
-    @Test
-    void poolNaoGuardaMaisLigacoesDoQueOMaximo() throws SQLException {
-        List<Connection> abertas = new ArrayList<>();
-        for (int i = 0; i < DBConnection.POOL_MAX + 2; i++) {
-            abertas.add(DBConnection.getConnection());
-        }
-        for (Connection conn : abertas) {
-            conn.close();
-        }
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        assertEquals(DBConnection.POOL_MAX, DBConnection.ligacoesGuardadas());
-        assertEquals(DBConnection.POOL_MAX, bd.ligacoesAbertas());
-    }
-
-    @Test
-    void fecharTodasFechaAsLigacoesNoServidor() throws SQLException {
-        try (Connection conn = DBConnection.getConnection()) {
-            assertTrue(conn.isValid(2));
-        }
-        assertEquals(1, bd.ligacoesAbertas());
-
-        DBConnection.fecharTodas();
-
         assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
-    void ligacaoDevolvidaJaNaoPodeSerUsadaNemFechadaDuasVezes() throws SQLException {
-        Connection conn = DBConnection.getConnection();
-        conn.close();
-        conn.close();
-
-        assertThrows(SQLException.class, conn::createStatement);
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        assertEquals(1, DBConnection.ligacoesGuardadas());
+    void cadaOperacaoAbreASuaPropriaLigacao() throws SQLException {
+        try (Connection primeira = DBConnection.getConnection();
+             Connection segunda = DBConnection.getConnection()) {
+            assertNotSame(primeira, segunda);
+            assertEquals(2, bd.ligacoesAbertas());
+        }
+        assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
-    void statementEsquecidoAbertoEFechadoQuandoALigacaoEDevolvida() throws SQLException {
-        Statement esquecido;
-        try (Connection conn = DBConnection.getConnection()) {
-            esquecido = conn.createStatement();
-            esquecido.executeQuery("SELECT 1");
-        }
-        assertTrue(esquecido.isClosed());
+    void ligacaoFechaMesmoQuandoAConsultaFalha() throws SQLException {
+        assertThrows(SQLException.class, () -> {
+            try (Connection conn = DBConnection.getConnection();
+                 Statement st = conn.createStatement()) {
+                st.executeQuery("SELECT * FROM TabelaQueNaoExiste");
+            }
+        });
+        assertEquals(0, bd.ligacoesAbertas());
     }
 
     @Test
-    void transacaoAMeioEDesfeitaAntesDeAligacaoSerReutilizada() throws SQLException {
-        bd.executar("CREATE TABLE Teste (Id INT)");
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement()) {
-            conn.setAutoCommit(false);
-            st.executeUpdate("INSERT INTO Teste VALUES (1)");
-            // Sem commit: o DAO falhou a meio.
-        }
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM Teste")) {
-            assertTrue(conn.getAutoCommit());
-            rs.next();
-            assertEquals(0, rs.getInt(1));
-        }
-        assertEquals(1, DBConnection.ligacoesReutilizadas());
-    }
-
-    @Test
-    void ligacaoQueCaiuNaoVoltaAoPool() throws SQLException {
-        try (Connection conn = DBConnection.getConnection()) {
-            // Simula a rede a cair: a ligação real ao servidor fecha-se.
-            conn.unwrap(Connection.class).close();
-        }
-        assertEquals(0, DBConnection.ligacoesGuardadas());
-
-        try (Connection nova = DBConnection.getConnection()) {
-            assertTrue(nova.isValid(2));
-        }
-        assertEquals(2, DBConnection.ligacoesAbertasAoServidor());
-    }
-
-    @Test
-    void verificarLigacaoDeixaUmaLigacaoProntaNoPool() throws SQLException {
+    void verificarLigacaoNaoDeixaLigacoesAbertas() throws SQLException {
         DBConnection.verificarLigacao();
-        assertEquals(0, DBConnection.ligacoesEmUso());
-        assertEquals(1, DBConnection.ligacoesGuardadas());
+        assertEquals(0, bd.ligacoesAbertas());
+    }
 
-        try (Connection conn = DBConnection.getConnection()) {
-            assertTrue(conn.isValid(2));
+    @Test
+    void classeESimplesSemClassesInternasNemCamposPorThread() {
+        // S9-02: uma só classe, sem pool, sem classes internas e sem uma thread (ou ThreadLocal) por ligação.
+        assertEquals(0, DBConnection.class.getDeclaredClasses().length);
+        for (Field campo : DBConnection.class.getDeclaredFields()) {
+            assertFalse(ThreadLocal.class.isAssignableFrom(campo.getType()), campo.getName());
+            assertFalse(Thread.class.isAssignableFrom(campo.getType()), campo.getName());
         }
-        assertEquals(1, DBConnection.ligacoesAbertasAoServidor());
     }
 
     // ---------- Limites de tempo ----------
-
-    @Test
-    void cadaConsultaTemUmTempoMaximo() throws SQLException {
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement();
-             Statement ps = conn.prepareStatement("SELECT 1")) {
-            assertEquals(DBConnection.QUERY_TIMEOUT_SEGUNDOS, st.getQueryTimeout());
-            assertEquals(DBConnection.QUERY_TIMEOUT_SEGUNDOS, ps.getQueryTimeout());
-        }
-    }
-
-    @Test
-    void tempoMaximoDaConsultaPodeSerMudadoNaConfiguracao() throws SQLException, IOException {
-        comConfiguracao("db.url=jdbc:h2:mem:dbconnection;MODE=MSSQLServer;DB_CLOSE_DELAY=-1\n"
-                + "db.queryTimeout=5");
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement()) {
-            assertEquals(5, st.getQueryTimeout());
-        }
-    }
 
     @Test
     void urlDoSqlServerTemTempoMaximoDeLoginEDeRede() {
@@ -217,6 +106,7 @@ class DBConnectionTest {
         cfg.setProperty("db.host", "servidor");
         String url = DBConnection.construirUrl(cfg);
         assertTrue(url.contains("loginTimeout=" + DBConnection.LOGIN_TIMEOUT_SEGUNDOS + ";"));
+        assertTrue(url.contains("queryTimeout=" + DBConnection.QUERY_TIMEOUT_SEGUNDOS + ";"));
         assertTrue(url.contains("socketTimeout=" + DBConnection.SOCKET_TIMEOUT_MS + ";"));
         // O tempo da rede tem de ser maior que o da consulta, para a consulta ser cancelada primeiro.
         assertTrue(DBConnection.SOCKET_TIMEOUT_MS > DBConnection.QUERY_TIMEOUT_SEGUNDOS * 1000);
@@ -244,7 +134,6 @@ class DBConnectionTest {
                 DBConnection::getConnection);
         assertTrue(erro.getMessage().startsWith("Não foi possível ligar à base de dados Hotel4You"));
         assertTrue(DBConnection.eFalhaDeLigacao(erro));
-        assertEquals(0, DBConnection.ligacoesEmUso());
         assertThrows(DAOException.class, DBConnection::verificarLigacao);
     }
 
@@ -268,42 +157,6 @@ class DBConnectionTest {
         assertFalse(DBConnection.eFalhaDeLigacao(new SQLException("NIF repetido", "23000")));
         assertFalse(DBConnection.eFalhaDeLigacao(new DAOException("Não foi possível consultar")));
         assertFalse(DBConnection.eFalhaDeLigacao(new IllegalArgumentException("Escolha um quarto.")));
-    }
-
-    // ---------- Medições ----------
-
-    @Test
-    void medicaoSeparaLigacoesNovasDasReutilizadas() throws SQLException {
-        DBConnection.iniciarMedicao();
-        try (Connection conn = DBConnection.getConnection()) {
-            assertTrue(conn.isValid(2));
-        }
-        try (Connection conn = DBConnection.getConnection()) {
-            assertTrue(conn.isValid(2));
-        }
-        DBConnection.Medicao medicao = DBConnection.terminarMedicao();
-
-        assertEquals(1, medicao.novas());
-        assertEquals(1, medicao.reutilizadas());
-        assertEquals(0, medicao.consultas());
-        assertTrue(medicao.msLigacao() >= 0);
-        // Sem medição começada, não há nada a contar.
-        assertEquals(new DBConnection.Medicao(0, 0, 0, 0), DBConnection.terminarMedicao());
-    }
-
-    @Test
-    void medicaoContaAsConsultasFeitas() throws SQLException {
-        int antes = DBConnection.consultasFeitas();
-        DBConnection.iniciarMedicao();
-        try (Connection conn = DBConnection.getConnection();
-             Statement st = conn.createStatement();
-             Statement ps = conn.prepareStatement("SELECT 1")) {
-            st.executeQuery("SELECT 1");
-        }
-        DBConnection.Medicao medicao = DBConnection.terminarMedicao();
-
-        assertEquals(2, medicao.consultas());
-        assertEquals(2, DBConnection.consultasFeitas() - antes);
     }
 
     /** Troca a configuração do DBConnection só para este teste (o @AfterEach repõe a anterior). */

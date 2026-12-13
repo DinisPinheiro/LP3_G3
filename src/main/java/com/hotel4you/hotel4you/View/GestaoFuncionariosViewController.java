@@ -2,7 +2,7 @@ package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.AcessoDadosException;
 import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController;
-import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController.FuncionarioComCartao;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
@@ -285,4 +285,4 @@ public class GestaoFuncionariosViewController {
 
         campoPerfil.getSelectionModel().clearSelection();
     }
-}
+}

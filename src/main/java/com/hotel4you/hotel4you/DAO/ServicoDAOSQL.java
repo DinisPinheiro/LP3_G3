@@ -61,6 +61,9 @@ public class ServicoDAOSQL implements ServicoDAO {
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
                 throw e;
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             if (SqlUtil.violaUnicidade(e)) {
@@ -89,6 +92,9 @@ public class ServicoDAOSQL implements ServicoDAO {
                 conn.commit();
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
+                throw e;
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
                 throw e;
             }
         } catch (SQLException e) {
@@ -136,6 +142,24 @@ public class ServicoDAOSQL implements ServicoDAO {
     @Override
     public List<Servico> listarAtivos() {
         return listar(SELECT + " WHERE s.Ativo = 1" + ORDEM);
+    }
+
+    @Override
+    public List<Servico> listarPorLocal(String codigo) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(SELECT + " WHERE lh.Codigo = ? AND s.Tipo = 'SERVICO'" + ORDEM)) {
+            // Só os serviços têm local; um extra de quarto nunca tem (regra do model).
+            ps.setString(1, codigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Servico> lista = new ArrayList<>();
+                while (rs.next()) {
+                    lista.add(mapear(rs));
+                }
+                return lista;
+            }
+        } catch (SQLException e) {
+            throw erro("Não foi possível consultar os serviços do local.", e);
+        }
     }
 
     private List<Servico> listar(String sql) {

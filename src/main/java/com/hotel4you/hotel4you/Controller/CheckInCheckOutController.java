@@ -85,7 +85,8 @@ public class CheckInCheckOutController {
         validarDatasParaCheckIn(reserva);
         List<Artigo> stock = stockDAO == null ? null : stockDAO.listarArtigos();
 
-        CartaoMagnetico cartao = cartaoDAO.inserir(new CartaoMagnetico(cartaoDAO.proximoNumero(), false));
+        // O cartão só é guardado com a reserva, na mesma transação (S9-04).
+        CartaoMagnetico cartao = new CartaoMagnetico(cartaoDAO.proximoNumero(), false);
         try {
             if (stock == null) {
                 reserva.fazerCheckIn(cartao);
@@ -93,14 +94,11 @@ public class CheckInCheckOutController {
                 // Os equipamentos do quarto passam para a reserva e saem do stock disponível (S6-05).
                 reserva.fazerCheckIn(cartao, LocalDateTime.now(), stock);
             }
-            reservaDAO.atualizar(reserva);
         } catch (IllegalStateException e) {
-            removerCartaoSemErro(cartao);
             throw new IllegalArgumentException(e.getMessage(), e);   // ex.: stock disponível insuficiente
-        } catch (RuntimeException e) {
-            removerCartaoSemErro(cartao);   // não deixa um cartão "perdido" se a reserva não foi guardada
-            throw e;
         }
+        // Cartão, reserva e baixa de stock: ou fica tudo gravado ou nada.
+        reservaDAO.registarCheckIn(reserva, cartaoDAO);
         return cartao;
     }
 
@@ -118,7 +116,6 @@ public class CheckInCheckOutController {
         Reserva reserva = procurarReserva(idReserva);
         validarEstadoParaCheckOut(reserva);
 
-        CartaoMagnetico cartao = reserva.getCartao();
         List<MovimentoStock> consumos = List.of();
         if (stockDAO == null) {
             reserva.fazerCheckOut();            // muda o estado, regista a saída e desativa o cartão
@@ -127,28 +124,9 @@ public class CheckInCheckOutController {
             // ficam como devolução no histórico do produto (S9-08).
             consumos = reserva.fazerCheckOutComDevolucoes(LocalDateTime.now(), stockDAO.listarArtigos(), utilizadorAtual());
         }
-        if (cartao != null) {
-            cartaoDAO.atualizar(cartao);        // primeiro o cartão: se falhar, a reserva continua em check-in
-        }
-        reservaDAO.atualizar(reserva);
-        registarConsumos(reserva, consumos);
+        // Cartão desativado, reserva e consumos descontados do stock: ou fica tudo gravado ou nada (S9-04).
+        reservaDAO.registarCheckOut(reserva, consumos, cartaoDAO, stockDAO);
         return reserva;
-    }
-
-    /**
-     * Desconta ao stock real os consumíveis gastos na estadia (já com o check-out guardado) e guarda no histórico
-     * as devoluções dos outros produtos (S9-08), que não mudam o stock real.
-     */
-    private void registarConsumos(Reserva reserva, List<MovimentoStock> consumos) {
-        if (consumos.isEmpty()) {
-            return;
-        }
-        try {
-            stockDAO.registarSaidas(consumos);
-        } catch (DAOException e) {
-            throw new AcessoDadosException("O check-out da reserva n.º " + reserva.getId() + " foi feito, mas não foi "
-                    + "possível descontar do stock os produtos consumidos: " + e.getMessage(), e);
-        }
     }
 
     private Utilizador utilizadorAtual() {
@@ -199,14 +177,6 @@ public class CheckInCheckOutController {
     private Reserva procurarReserva(int idReserva) {
         return reservaDAO.procurarPorId(idReserva)
                 .orElseThrow(() -> new IllegalArgumentException("A reserva n.º " + idReserva + " não existe."));
-    }
-
-    private void removerCartaoSemErro(CartaoMagnetico cartao) {
-        try {
-            cartaoDAO.remover(cartao.getId());
-        } catch (RuntimeException ignorado) {
-            // O erro importante para o utilizador é o original; aqui só se tentou limpar.
-        }
     }
 
     private void exigirRececao() {
