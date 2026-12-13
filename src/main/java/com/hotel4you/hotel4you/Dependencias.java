@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you;
 
 import com.hotel4you.hotel4you.Controller.*;
 import com.hotel4you.hotel4you.DAO.*;
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.View.*;
 
 import java.util.HashMap;
@@ -217,13 +218,19 @@ final class Dependencias {
     private ImportacaoFornecedorController importacaoFornecedorController() {
         return unico(ImportacaoFornecedorController.class,
                 () -> new ImportacaoFornecedorController(importacaoDAO(), fornecedorDAO(),
-                        gestaoXsdController(), sessao));
+                        gestaoXsdController(), sessao, pastaImportacoes()));
     }
 
     private AprovacaoImportacoesController aprovacaoImportacoesController() {
         return unico(AprovacaoImportacoesController.class,
                 () -> new AprovacaoImportacoesController(importacaoDAO(), gestaoStockController(),
-                        gestaoXsdController(), sessao));
+                        gestaoXsdController(), sessao, pastaImportacoes()));
+    }
+
+
+    /** Pasta das importações, partilhada pela importação e pela aprovação das entregas. */
+    private PastaImportacoes pastaImportacoes() {
+        return unico(PastaImportacoes.class, PastaImportacoes::predefinida);
     }
 
 

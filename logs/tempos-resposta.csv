@@ -28,3 +28,20 @@ data_hora;rede;operacao;resultado;total_ms;ligacao_ms;consulta_ms;ligacoes_novas
 2026-12-07 18:27:09;não indicada;Login;ok;761;309;452;0;1
 2026-12-07 18:28:11;não indicada;Pesquisa de clientes (sugestões);ok;1672;828;844;0;1
 2026-12-07 18:28:11;não indicada;Sugestões e queixas;ok;539;0;539;0;1
+2026-12-13 18:47:51;não indicada;Verificar ligação à base de dados;ok;653
+2026-12-13 18:48:04;não indicada;Login;ok;220
+2026-12-13 18:48:14;não indicada;Serviços disponíveis;ok;181
+2026-12-13 18:48:14;não indicada;Produtos disponíveis;ok;186
+2026-12-13 18:48:14;não indicada;Página de clientes;ok;194
+2026-12-13 18:48:16;não indicada;Histórico de reservas;ok;788
+2026-12-13 18:48:21;não indicada;Configuração de quartos;ok;2206
+2026-12-13 18:48:21;não indicada;Locais do hotel;ok;133
+2026-12-13 18:48:26;não indicada;Configuração de quartos;ok;1113
+2026-12-13 18:48:39;não indicada;Lista de fornecedores;ok;143
+2026-12-13 18:48:49;não indicada;Configuração de quartos;ok;1112
+2026-12-13 18:48:53;não indicada;Locais do hotel;ok;140
+2026-12-13 19:19:26;não indicada;Verificar ligação à base de dados;ok;684
+2026-12-13 19:19:36;não indicada;Login;ok;439
+2026-12-13 19:20:12;não indicada;Configuração de quartos;ok;2971
+2026-12-13 19:20:13;não indicada;Stock do hotel;ok;837
+2026-12-13 19:20:13;não indicada;Página de clientes;ok;441
