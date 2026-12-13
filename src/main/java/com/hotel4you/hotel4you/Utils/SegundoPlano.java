@@ -29,8 +29,8 @@ import java.util.logging.Logger;
  * <p>
  * S7-05:
  * <ul>
- *     <li>O tempo de cada operação fica na consola e no ficheiro {@link RegistoTempos#FICHEIRO}, separado
- *     em "obter ligação" e "consulta".</li>
+ *     <li>O tempo de cada operação fica na consola e no ficheiro {@link RegistoTempos#FICHEIRO} (S9-01:
+ *     serve para comparar os tempos antes e depois, em cada rede).</li>
  *     <li>Se a operação falhar por causa da rede (sem ligação ou tempo esgotado), aparece uma janela com
  *     o botão "Tentar novamente". Nas consultas pode-se repetir sempre. Nas gravações ({@link #gravar})
  *     só se oferece a repetição quando a ligação nem chegou a abrir, porque aí de certeza que nada foi
@@ -124,7 +124,6 @@ public final class SegundoPlano {
             @Override
             protected T call() {
                 long inicio = System.nanoTime();
-                DBConnection.iniciarMedicao();
                 String resultado = "ok";
                 try {
                     return trabalho.get();
@@ -133,15 +132,8 @@ public final class SegundoPlano {
                     throw e;
                 } finally {
                     long ms = (System.nanoTime() - inicio) / 1_000_000;
-                    DBConnection.Medicao medicao = DBConnection.terminarMedicao();
-                    String linha = "Tempo de resposta - " + descricao + ": " + ms + " ms (obter ligação: "
-                            + medicao.msLigacao() + " ms, " + medicao.novas() + " nova(s), "
-                            + medicao.reutilizadas() + " reutilizada(s); consulta: "
-                            + Math.max(0, ms - medicao.msLigacao()) + " ms, " + medicao.consultas()
-                            + " consulta(s) à base de dados) [" + resultado + "]";
-                    LOG.info(linha);
-                    RegistoTempos.registar(DBConnection.rede(), descricao, resultado, ms, medicao.msLigacao(),
-                            medicao.novas(), medicao.reutilizadas());
+                    LOG.info("Tempo de resposta - " + descricao + ": " + ms + " ms [" + resultado + "]");
+                    RegistoTempos.registar(DBConnection.rede(), descricao, resultado, ms);
                 }
             }
         };

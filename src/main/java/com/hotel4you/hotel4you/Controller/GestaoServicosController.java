@@ -331,9 +331,7 @@ public class GestaoServicosController {
         if (stockDAO == null) {
             throw new IllegalStateException("O stock não está disponível neste ecrã.");
         }
-        Artigo produto = stockDAO.listarArtigos().stream()
-                .filter(artigo -> artigo.getId() == idProduto)
-                .findFirst()
+        Artigo produto = stockDAO.procurarArtigo(idProduto)
                 .orElseThrow(() -> new IllegalArgumentException("Escolha um produto que exista em stock."));
         produto.exigirUnidadePrincipal();   // S7-02: a quantidade por unidade do serviço é na unidade principal
         servico.ligarProduto(produto, quantidade);
@@ -425,4 +423,4 @@ public class GestaoServicosController {
     private void exigirGestor() {
         Permissoes.exigirPerfil(sessao, "Apenas o gestor pode configurar os serviços e extras.", Perfil.GESTOR);
     }
-}
+}

@@ -1,8 +1,12 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.Utilizador;
+import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +22,20 @@ import java.util.Optional;
 public class UtilizadorDAOMemoria implements UtilizadorDAO {
 
     private final Map<Integer, Utilizador> utilizadores = new LinkedHashMap<>();
+    private final CartaoDAO cartoes;
     private int proximoId = 1;
+
+    /** Cria o DAO sem cartões (a lista com cartões fica sem cartões). */
+    public UtilizadorDAOMemoria() {
+        this(null);
+    }
+
+    /**
+     * @param cartoes DAO dos cartões, usado em {@link #listarComCartoes()}; pode ser {@code null}
+     */
+    public UtilizadorDAOMemoria(CartaoDAO cartoes) {
+        this.cartoes = cartoes;
+    }
 
     @Override
     public Utilizador inserir(Utilizador utilizador) {
@@ -56,6 +73,33 @@ public class UtilizadorDAOMemoria implements UtilizadorDAO {
     }
 
     @Override
+    public Optional<Utilizador> procurarAtivoPorUsername(String username) {
+        return procurarPorUsername(username).filter(Utilizador::isAtivo);
+    }
+
+    @Override
+    public List<FuncionarioComCartao> listarComCartoes() {
+        Map<Integer, CartaoMagnetico> porDono = new HashMap<>();
+        List<CartaoMagnetico> todos = cartoes == null ? List.of() : cartoes.listarTodos();
+        for (CartaoMagnetico cartao : todos) {
+            if (cartao.getIdUtilizador() != null) {
+                porDono.put(cartao.getIdUtilizador(), cartao);
+            }
+        }
+        CartaoMagnetico mestre1 = cartoes == null ? null : cartoes.procurarPorNumero(1).orElse(null);
+        CartaoMagnetico mestre2 = cartoes == null ? null : cartoes.procurarPorNumero(2).orElse(null);
+        List<FuncionarioComCartao> lista = new ArrayList<>();
+        for (Utilizador utilizador : utilizadores.values()) {
+            if (utilizador.getPerfil() == Perfil.GESTOR) {
+                lista.add(new FuncionarioComCartao(utilizador, mestre1, mestre2));
+            } else {
+                lista.add(new FuncionarioComCartao(utilizador, porDono.get(utilizador.getId())));
+            }
+        }
+        return lista;
+    }
+
+    @Override
     public Optional<Utilizador> procurarPorUsername(String username) {
         if (username == null) {
             return Optional.empty();
@@ -64,4 +108,4 @@ public class UtilizadorDAOMemoria implements UtilizadorDAO {
                 .filter(u -> u.getUsername().equalsIgnoreCase(username.trim()))
                 .findFirst();
     }
-}
+}

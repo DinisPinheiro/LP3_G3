@@ -16,7 +16,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,6 +70,9 @@ public class QuartoDAOSQL implements QuartoDAO {
                     throw new DAOException("Já existe o quarto número " + quarto.getNumero() + ".", e);
                 }
                 throw new DAOException("Não foi possível guardar o quarto.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível guardar o quarto.", e);
@@ -109,6 +111,9 @@ public class QuartoDAOSQL implements QuartoDAO {
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
                 throw new DAOException("Não foi possível atualizar o quarto.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível atualizar o quarto.", e);
@@ -175,18 +180,6 @@ public class QuartoDAOSQL implements QuartoDAO {
         return encontrados.isEmpty() ? Optional.empty() : Optional.of(encontrados.get(0));
     }
 
-    /** Lê vários quartos de uma vez (com equipamentos e produtos), com a ligação {@code conn} (S7-05). */
-    static Map<Integer, Quarto> lerPorIds(Connection conn, Collection<Integer> ids) throws SQLException {
-        Map<Integer, Quarto> lidos = new HashMap<>();
-        SqlUtil.emLotes(ids, (lote, marcas) -> {
-            for (Quarto quarto : listar(conn, SELECT + " WHERE q.IdQuarto IN (" + marcas + ")",
-                    ps -> SqlUtil.preencherIds(ps, 1, lote))) {
-                lidos.put(quarto.getId(), quarto);
-            }
-        });
-        return lidos;
-    }
-
     private List<Quarto> listar(String sql, SqlUtil.Preparador p) {
         try (Connection conn = DBConnection.getConnection()) {
             return listar(conn, sql, p);
@@ -216,7 +209,7 @@ public class QuartoDAOSQL implements QuartoDAO {
         return lista;
     }
 
-    private static Quarto mapear(ResultSet rs) throws SQLException {
+    static Quarto mapear(ResultSet rs) throws SQLException {
         Quarto quarto = new Quarto(rs.getInt("IdQuarto"), rs.getInt("Numero"), rs.getInt("Piso"), rs.getString("Local"),
                 TipoQuarto.valueOf(rs.getString("Tipo")), rs.getBigDecimal("PrecoBase"),
                 Vista.valueOf(rs.getString("Vista")), rs.getBoolean("Ativo"));
@@ -230,7 +223,7 @@ public class QuartoDAOSQL implements QuartoDAO {
     }
 
     /** Lê os equipamentos de todos os quartos de {@code quartos} (por id) de uma vez. */
-    private static void carregarEquipamentos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
+    static void carregarEquipamentos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
         SqlUtil.emLotes(quartos.keySet(), (lote, marcas) -> {
             String sql = "SELECT qe.IdQuarto, e.IdEquipamento, e.Nome FROM dbo.Quarto_Equipamento qe "
                     + "JOIN dbo.Equipamento e ON e.IdEquipamento = qe.IdEquipamento "
@@ -248,7 +241,7 @@ public class QuartoDAOSQL implements QuartoDAO {
     }
 
     /** Lê os produtos do stock de todos os quartos de {@code quartos}, com a quantidade (S6-05), de uma vez. */
-    private static void carregarProdutos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
+    static void carregarProdutos(Connection conn, Map<Integer, Quarto> quartos) throws SQLException {
         SqlUtil.emLotes(quartos.keySet(), (lote, marcas) -> {
             String sql = "SELECT qp.IdQuarto, qp.Quantidade, a.IdArtigo, a.Nome, a.Unidade, a.QuantidadeAtual, "
                     + "a.Consumivel FROM dbo.QuartoProduto qp JOIN dbo.Artigo a ON a.IdArtigo = qp.IdArtigo "

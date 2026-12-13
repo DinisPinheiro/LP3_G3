@@ -1,9 +1,9 @@
 package com.hotel4you.hotel4you.Controller;
 
-import com.hotel4you.hotel4you.Controller.GestaoFuncionariosController.FuncionarioComCartao;
 import com.hotel4you.hotel4you.DAO.CartaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.UtilizadorDAOMemoria;
 import com.hotel4you.hotel4you.Model.CartaoMagnetico;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
 
@@ -30,8 +30,8 @@ class GestaoFuncionariosCartaoTest {
 
     @BeforeEach
     void preparar() {
-        utilizadores = new UtilizadorDAOMemoria();
         cartoes = new CartaoDAOMemoria();
+        utilizadores = new UtilizadorDAOMemoria(cartoes);
         Sessao sessao = new Sessao();
         sessao.iniciar(new Utilizador(1, "gestor", "hash", "Gestor", Perfil.GESTOR, true));
         controller = new GestaoFuncionariosController(utilizadores, cartoes, sessao);

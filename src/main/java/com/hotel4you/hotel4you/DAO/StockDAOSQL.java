@@ -3,6 +3,7 @@ package com.hotel4you.hotel4you.DAO;
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Model.Artigo;
 import com.hotel4you.hotel4you.Model.Fornecedor;
+import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.MovimentoStock;
 import com.hotel4you.hotel4you.Model.StockFornecedor;
 import com.hotel4you.hotel4you.Model.Utilizador;
@@ -136,38 +137,65 @@ public class StockDAOSQL implements StockDAO {
             "(SELECT ISNULL(SUM(rp.Quantidade), 0) FROM dbo.ReservaProduto rp "
                     + "JOIN dbo.Reserva r ON r.IdReserva = rp.IdReserva "
                     + "WHERE rp.IdArtigo = a.IdArtigo AND r.Estado = 'CHECK_IN')";
-    private static final String SQL_LISTAR_ARTIGOS =
+    /** Artigo com o fornecedor (JOIN) e o que está em uso nas reservas, numa só consulta (S9-01). */
+    private static final String SQL_SELECT_ARTIGOS =
             "SELECT a.IdArtigo, a.Nome, a.Unidade, a.QuantidadeAtual, a.Consumivel, a.UnidadesPorCaixa, "
                     + SQL_USADO_EM_RESERVAS + " AS UsadoEmReservas, "
                     + "a.PrecoUnitario, a.UnidadePreco, a.TaxaPercent, "
                     + "f.IdFornecedor, f.Nome AS NomeFornecedor, f.Nif, f.Contacto "
-                    + "FROM dbo.Artigo a LEFT JOIN dbo.Fornecedor f ON f.IdFornecedor = a.IdFornecedor "
-                    + "ORDER BY a.Nome";
+                    + "FROM dbo.Artigo a LEFT JOIN dbo.Fornecedor f ON f.IdFornecedor = a.IdFornecedor ";
+    private static final String SQL_LISTAR_ARTIGOS = SQL_SELECT_ARTIGOS + "ORDER BY a.Nome";
+    /** S9-01: só os artigos com stock disponível; o filtro é feito no WHERE. */
+    private static final String SQL_LISTAR_DISPONIVEIS = SQL_SELECT_ARTIGOS
+            + "WHERE a.QuantidadeAtual - " + SQL_USADO_EM_RESERVAS + " > 0 ORDER BY a.Nome";
+    private static final String SQL_ARTIGO_POR_ID = SQL_SELECT_ARTIGOS + "WHERE a.IdArtigo = ?";
 
     @Override
     public void registarEntrada(Fornecedor fornecedor, EncomendaFornecedor encomenda,
                                 List<MovimentoStock> entradas) {
+        exigirUmaEntradaPorLinha(encomenda, entradas);
+        // S9-04: o cabeçalho da encomenda e as linhas (movimentos) ficam todos ou nenhum.
+        SqlUtil.emTransacao("Não foi possível registar a entrada de stock.", conn -> {
+            gravarEntrada(conn, fornecedor, encomenda, entradas);
+            return null;
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * S9-04: a entrada em stock (cabeçalho e linhas da encomenda) e a aprovação do ficheiro ficam na mesma
+     * transação. Se o ficheiro já tiver sido aprovado ou rejeitado por outro utilizador, é feito rollback e
+     * o material não dá entrada duas vezes.
+     */
+    @Override
+    public void registarEntradaAprovada(Fornecedor fornecedor, EncomendaFornecedor encomenda,
+                                        List<MovimentoStock> entradas, ImportacaoFornecedor aprovada,
+                                        ImportacaoDAO importacaoDAO) {
+        exigirUmaEntradaPorLinha(encomenda, entradas);
+        SqlUtil.emTransacao("Não foi possível aprovar o ficheiro e dar entrada em stock.", conn -> {
+            gravarEntrada(conn, fornecedor, encomenda, entradas);
+            ImportacaoDAOSQL.guardarDecisao(conn, aprovada);
+            return null;
+        });
+    }
+
+    private static void exigirUmaEntradaPorLinha(EncomendaFornecedor encomenda, List<MovimentoStock> entradas) {
         if (encomenda != null && encomenda.linhas().size() != entradas.size()) {
             throw new IllegalArgumentException("Tem de haver uma entrada por cada linha da encomenda.");
         }
-        try (Connection conn = DBConnection.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                guardarFornecedor(conn, fornecedor);
-                int idEncomenda = encomenda == null || entradas.isEmpty() ? 0
-                        : guardarEncomenda(conn, fornecedor, encomenda, entradas.get(0));
-                String origem = descreverOrigem(fornecedor, encomenda);
-                for (int i = 0; i < entradas.size(); i++) {
-                    LinhaEncomenda linha = encomenda == null ? null : encomenda.linhas().get(i);
-                    registarMovimento(conn, fornecedor, entradas.get(i), idEncomenda, linha, origem);
-                }
-                conn.commit();
-            } catch (SQLException e) {
-                SqlUtil.reverter(conn, e);
-                throw new DAOException("Não foi possível registar a entrada de stock.", e);
-            }
-        } catch (SQLException e) {
-            throw new DAOException("Não foi possível registar a entrada de stock.", e);
+    }
+
+    /** Fornecedor, cabeçalho da encomenda e uma linha (movimento) por entrada; sem commit. */
+    private static void gravarEntrada(Connection conn, Fornecedor fornecedor, EncomendaFornecedor encomenda,
+                                      List<MovimentoStock> entradas) throws SQLException {
+        guardarFornecedor(conn, fornecedor);
+        int idEncomenda = encomenda == null || entradas.isEmpty() ? 0
+                : guardarEncomenda(conn, fornecedor, encomenda, entradas.get(0));
+        String origem = descreverOrigem(fornecedor, encomenda);
+        for (int i = 0; i < entradas.size(); i++) {
+            LinhaEncomenda linha = encomenda == null ? null : encomenda.linhas().get(i);
+            registarMovimento(conn, fornecedor, entradas.get(i), idEncomenda, linha, origem);
         }
     }
 
@@ -188,40 +216,70 @@ public class StockDAOSQL implements StockDAO {
     }
 
     @Override
+    public List<Artigo> listarArtigosDisponiveis() {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(SQL_LISTAR_DISPONIVEIS);
+             ResultSet rs = ps.executeQuery()) {
+            List<Artigo> artigos = new ArrayList<>();
+            while (rs.next()) {
+                artigos.add(mapearArtigo(rs));
+            }
+            carregarStockPorFornecedor(conn, artigos);   // S9-06
+            return artigos;
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar o stock disponível.", e);
+        }
+    }
+
+    @Override
+    public Optional<Artigo> procurarArtigo(int id) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(SQL_ARTIGO_POR_ID)) {
+            ps.setInt(1, id);
+            List<Artigo> encontrado = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    encontrado.add(mapearArtigo(rs));
+                }
+            }
+            carregarStockPorFornecedor(conn, encontrado);   // S9-06
+            return encontrado.stream().findFirst();
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar o artigo.", e);
+        }
+    }
+
+    @Override
     public void registarSaidas(List<MovimentoStock> saidas) {
+        exigirSaidas(saidas);
+        if (saidas.isEmpty()) {
+            return;
+        }
+        SqlUtil.emTransacao("Não foi possível registar a saída de stock.", conn -> {
+            registarSaidas(conn, saidas);
+            return null;
+        });
+    }
+
+    /**
+     * Regista saídas de stock com a ligação {@code conn}, dentro da transação de quem chama (ex.: o
+     * check-out, S9-04, e o cancelamento de uma reserva). Não faz commit.
+     *
+     * @throws DAOException se o stock real não chegar para uma saída
+     */
+    static void registarSaidas(Connection conn, List<MovimentoStock> saidas) throws SQLException {
+        exigirSaidas(saidas);
+        for (MovimentoStock saida : saidas) {
+            descontar(conn, saida);
+            inserirMovimento(conn, saida.getArtigo().getId(), saida);
+        }
+    }
+
+    private static void exigirSaidas(List<MovimentoStock> saidas) {
         for (MovimentoStock saida : saidas) {
             if (saida.getTipo() == TipoMovimento.ENTRADA) {
                 throw new IllegalArgumentException("As entradas registam-se com registarEntrada.");
             }
-        }
-        if (saidas.isEmpty()) {
-            return;
-        }
-        try (Connection conn = DBConnection.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                registarSaidas(conn, saidas);
-                conn.commit();
-            } catch (SQLException e) {
-                SqlUtil.reverter(conn, e);
-                throw new DAOException("Não foi possível registar a saída de stock.", e);
-            } catch (DAOException e) {
-                conn.rollback();
-                throw e;
-            }
-        } catch (SQLException e) {
-            throw new DAOException("Não foi possível registar a saída de stock.", e);
-        }
-    }
-
-    /**
-     * Desconta e guarda os movimentos numa transação já aberta, sem fazer {@code commit}. Usada também pelo
-     * {@link ReservaDAOSQL} no cancelamento de uma reserva.
-     */
-    static void registarSaidas(Connection conn, List<MovimentoStock> saidas) throws SQLException {
-        for (MovimentoStock saida : saidas) {
-            descontar(conn, saida);
-            inserirMovimento(conn, saida.getArtigo().getId(), saida);
         }
     }
 
@@ -307,6 +365,9 @@ public class StockDAOSQL implements StockDAO {
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
                 throw new DAOException("Não foi possível guardar a conversão do artigo.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível guardar a conversão do artigo.", e);

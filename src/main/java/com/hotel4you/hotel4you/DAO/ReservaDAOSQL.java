@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,9 +42,24 @@ import java.util.Optional;
  */
 public class ReservaDAOSQL implements ReservaDAO {
 
-    private static final String COLUNAS =
-            "IdReserva, IdCliente, IdQuarto, DataEntrada, DataSaida, Estado, DataCheckIn, DataCheckOut, IdCartao, "
-                    + "PrecoBaseNoite, ValorVistaNoite";
+    /**
+     * S9-01: a reserva, o cliente, o quarto (com o valor da vista) e o cartão vêm numa só consulta, com
+     * {@code JOIN}. Os filtros (id, cliente, estados, pesquisa) são acrescentados no {@code WHERE}.
+     * As colunas do cartão têm outro nome porque o quarto também tem {@code Numero} e {@code Ativo}.
+     */
+    private static final String SELECT = "SELECT r.IdReserva, r.IdCliente, r.IdQuarto, r.DataEntrada, r.DataSaida, "
+            + "r.Estado, r.DataCheckIn, r.DataCheckOut, r.IdCartao, r.PrecoBaseNoite, r.ValorVistaNoite, "
+            + "c.Nome, c.Nif, c.Contacto, "
+            + "q.Numero, q.Piso, q.Local, q.Tipo, q.PrecoBase, q.Vista, q.Ativo, q.PrecoPersonalizado, "
+            + "q.EquipamentosPersonalizados, sv.Valor AS SuplementoVista, "
+            + "ca.Numero AS CartaoNumero, ca.Mestre AS CartaoMestre, ca.Ativo AS CartaoAtivo, "
+            + "ca.IdUtilizador AS CartaoDono "
+            + "FROM dbo.Reserva r "
+            + "JOIN dbo.Cliente c ON c.IdCliente = r.IdCliente "
+            + "JOIN dbo.Quarto q ON q.IdQuarto = r.IdQuarto "
+            + "LEFT JOIN dbo.SuplementoVista sv ON sv.Vista = q.Vista "
+            + "LEFT JOIN dbo.CartaoMagnetico ca ON ca.IdCartao = r.IdCartao ";
+    private static final String ORDEM = " ORDER BY r.DataEntrada DESC, r.IdReserva DESC";
     private static final String ESTADOS_ATIVOS = "('PENDENTE', 'CHECK_IN')";
     private static final String SQL_SOBREPOSICAO = "SELECT COUNT(*) FROM dbo.Reserva WHERE IdQuarto = ? AND Estado IN "
             + ESTADOS_ATIVOS + " AND DataEntrada < ? AND DataSaida > ?";
@@ -69,17 +85,6 @@ public class ReservaDAOSQL implements ReservaDAO {
             + "a.IdArtigo, a.Nome, a.Unidade, a.QuantidadeAtual "
             + "FROM dbo.ReservaProduto rp JOIN dbo.Artigo a ON a.IdArtigo = rp.IdArtigo "
             + "WHERE rp.IdReserva IN (%s) ORDER BY rp.IdReserva, rp.IdReservaProduto";
-
-    /**
-     * Linha lida da base de dados, antes de se juntar o cliente e o quarto. Os preços vêm a
-     * {@code null} nas reservas guardadas antes de existirem as colunas de preço.
-     */
-    private record Linha(int id, int idCliente, int idQuarto, LocalDate entrada, LocalDate saida,
-                         EstadoReserva estado, LocalDateTime checkIn, LocalDateTime checkOut, Integer idCartao,
-                         BigDecimal precoBase, BigDecimal valorVista,
-                         List<ConsumoServico> servicos, List<ProdutoReserva> produtos) {
-    }
-
 
     @Override
     public Reserva inserir(Reserva reserva) {
@@ -124,6 +129,9 @@ public class ReservaDAOSQL implements ReservaDAO {
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
                 throw new DAOException("Não foi possível guardar a reserva.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível guardar a reserva.", e);
@@ -139,44 +147,87 @@ public class ReservaDAOSQL implements ReservaDAO {
      */
     @Override
     public void atualizar(Reserva reserva) {
+        exigirCartaoGuardado(reserva);
+        SqlUtil.emTransacao("Não foi possível atualizar a reserva.", conn -> {
+            gravarAtualizacao(conn, reserva);
+            return null;
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * S9-04: o cartão novo, a reserva (estado, data e cartão) e os produtos que passam a estar em uso
+     * (baixa de stock) são gravados numa só transação. Se o stock não chegar ou outra parte falhar, é
+     * feito rollback: não fica um cartão "perdido" nem uma reserva a meio.
+     */
+    @Override
+    public void registarCheckIn(Reserva reserva, CartaoDAO cartaoDAO) {
+        CartaoMagnetico cartao = reserva.getCartao();
+        if (cartao == null) {
+            throw new IllegalArgumentException("A reserva ainda não tem cartão.");
+        }
+        SqlUtil.emTransacao("Não foi possível guardar o check-in.", conn -> {
+            CartaoDAOSQL.inserir(conn, cartao);
+            gravarAtualizacao(conn, reserva);
+            return null;
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * S9-04: o cartão desativado, a reserva e as saídas de stock dos consumíveis são gravados numa só
+     * transação: ou o check-out fica feito com o stock descontado, ou nada muda.
+     */
+    @Override
+    public void registarCheckOut(Reserva reserva, List<MovimentoStock> consumos, CartaoDAO cartaoDAO,
+                                 StockDAO stockDAO) {
+        exigirCartaoGuardado(reserva);
+        SqlUtil.emTransacao("Não foi possível guardar o check-out.", conn -> {
+            if (reserva.getCartao() != null) {
+                CartaoDAOSQL.atualizar(conn, reserva.getCartao());
+            }
+            gravarAtualizacao(conn, reserva);
+            StockDAOSQL.registarSaidas(conn, consumos);
+            return null;
+        });
+    }
+
+    private static void exigirCartaoGuardado(Reserva reserva) {
         CartaoMagnetico cartao = reserva.getCartao();
         if (cartao != null && cartao.getId() <= 0) {
             throw new DAOException("O cartão da reserva tem de estar guardado.");
         }
+    }
+
+    /**
+     * Grava o estado, o valor, as datas de check-in/out e o cartão da reserva e, numa reserva pendente ou
+     * com check-in, os produtos. Não faz commit: corre dentro da transação de quem chama.
+     *
+     * @throws DAOException se a reserva não existir ou o stock não chegar
+     */
+    private static void gravarAtualizacao(Connection conn, Reserva reserva) throws SQLException {
+        CartaoMagnetico cartao = reserva.getCartao();
         String sql = "UPDATE dbo.Reserva SET Estado = ?, ValorTotal = ?, DataCheckIn = ?, DataCheckOut = ?, "
                 + "IdCartao = ? WHERE IdReserva = ?";
-        try (Connection conn = DBConnection.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                int linhas = SqlUtil.executar(conn, sql, ps -> {
-                    ps.setString(1, reserva.getEstado().name());
-                    ps.setBigDecimal(2, valorTotal(reserva));
-                    SqlUtil.definirDataHora(ps, 3, reserva.getDataCheckIn());
-                    SqlUtil.definirDataHora(ps, 4, reserva.getDataCheckOut());
-                    if (cartao == null) {
-                        ps.setNull(5, Types.INTEGER);
-                    } else {
-                        ps.setInt(5, cartao.getId());
-                    }
-                    ps.setInt(6, reserva.getId());
-                });
-                if (linhas == 0) {
-                    conn.rollback();
-                    throw new DAOException("A reserva com id " + reserva.getId() + " não existe.");
-                }
-                if (reserva.podeEditarProdutos()) {
-                    regravarProdutos(conn, reserva);
-                }
-                conn.commit();
-            } catch (SQLException e) {
-                SqlUtil.reverter(conn, e);
-                throw new DAOException("Não foi possível atualizar a reserva.", e);
-            } catch (RuntimeException e) {
-                conn.rollback();   // ex.: o stock não chega; nada fica guardado
-                throw e;
+        int linhas = SqlUtil.executar(conn, sql, ps -> {
+            ps.setString(1, reserva.getEstado().name());
+            ps.setBigDecimal(2, valorTotal(reserva));
+            SqlUtil.definirDataHora(ps, 3, reserva.getDataCheckIn());
+            SqlUtil.definirDataHora(ps, 4, reserva.getDataCheckOut());
+            if (cartao == null) {
+                ps.setNull(5, Types.INTEGER);
+            } else {
+                ps.setInt(5, cartao.getId());
             }
-        } catch (SQLException e) {
-            throw new DAOException("Não foi possível atualizar a reserva.", e);
+            ps.setInt(6, reserva.getId());
+        });
+        if (linhas == 0) {
+            throw new DAOException("A reserva com id " + reserva.getId() + " não existe.");
+        }
+        if (reserva.podeEditarProdutos()) {
+            regravarProdutos(conn, reserva);
         }
     }
 
@@ -207,7 +258,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                 StockDAOSQL.registarSaidas(conn, consumos);
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
-                conn.rollback();
+                SqlUtil.reverter(conn, e);   // S9-04: sem esconder o erro original
                 throw e;
             }
         } catch (SQLException e) {
@@ -273,10 +324,8 @@ public class ReservaDAOSQL implements ReservaDAO {
                 conn.commit();
 
             } catch (SQLException | RuntimeException e) {
-                // Se alguma operação falhar,
-                // cancela as alterações na base de dados.
-                conn.rollback();
-
+                // Se alguma operação falhar, cancela as alterações na base de dados (S9-04).
+                SqlUtil.reverter(conn, e);
                 throw e;
             }
 
@@ -315,6 +364,9 @@ public class ReservaDAOSQL implements ReservaDAO {
                     throw new DAOException("A reserva tem registos associados (reclamações) e não pode ser removida.", e);
                 }
                 throw new DAOException("Não foi possível remover a reserva.", e);
+            } catch (RuntimeException e) {
+                SqlUtil.reverter(conn, e);   // S9-04: ex.: regra que falhou a meio; nada fica gravado
+                throw e;
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível remover a reserva.", e);
@@ -323,20 +375,46 @@ public class ReservaDAOSQL implements ReservaDAO {
 
     @Override
     public Optional<Reserva> procurarPorId(int id) {
-        List<Reserva> encontradas = listar("SELECT " + COLUNAS + " FROM dbo.Reserva WHERE IdReserva = ?",
-                ps -> ps.setInt(1, id));
+        List<Reserva> encontradas = listar(SELECT + "WHERE r.IdReserva = ?", ps -> ps.setInt(1, id));
         return encontradas.isEmpty() ? Optional.empty() : Optional.of(encontradas.get(0));
     }
 
     @Override
     public List<Reserva> listarTodos() {
-        return listar("SELECT " + COLUNAS + " FROM dbo.Reserva ORDER BY DataEntrada DESC, IdReserva DESC", ps -> { });
+        return listar(SELECT + ORDEM, ps -> { });
     }
 
     @Override
     public List<Reserva> listarPorCliente(int idCliente) {
-        return listar("SELECT " + COLUNAS + " FROM dbo.Reserva WHERE IdCliente = ? "
-                + "ORDER BY DataEntrada DESC, IdReserva DESC", ps -> ps.setInt(1, idCliente));
+        return listar(SELECT + "WHERE r.IdCliente = ?" + ORDEM, ps -> ps.setInt(1, idCliente));
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * S9-01: o filtro é feito no {@code WHERE} (antes lia-se tudo e filtrava-se no controller).
+     * {@code LOWER} nos dois lados para não distinguir maiúsculas de minúsculas em qualquer collation.
+     */
+    @Override
+    public List<Reserva> pesquisar(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return listarTodos();
+        }
+        String procurado = texto.trim();
+        Integer numero = SqlUtil.inteiroOuNulo(procurado);
+        String sql = SELECT + "WHERE LOWER(c.Nome) LIKE LOWER(?) ESCAPE '\\' "
+                + "OR CAST(q.Numero AS VARCHAR(10)) LIKE ? ESCAPE '\\' "
+                + "OR r.IdReserva = ?" + ORDEM;
+        String padrao = "%" + SqlUtil.escaparLike(procurado) + "%";
+        return listar(sql, ps -> {
+            ps.setString(1, padrao);
+            ps.setString(2, padrao);
+            if (numero == null) {
+                ps.setNull(3, Types.INTEGER);
+            } else {
+                ps.setInt(3, numero);
+            }
+        });
     }
 
     @Override
@@ -401,7 +479,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                 }
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
-                conn.rollback();
+                SqlUtil.reverter(conn, e);
                 throw e;
             }
         } catch (SQLException e) {
@@ -485,53 +563,78 @@ public class ReservaDAOSQL implements ReservaDAO {
     }
 
     /**
-     * Lê as reservas e tudo o que elas têm (serviços, produtos, cliente, quarto e cartão) numa só ligação.
-     * Antes da S6-01 o cliente, o quarto e o cartão eram lidos com uma ligação nova cada um, o que numa
-     * página de 10 reservas chegava a abrir mais de 20 ligações ao servidor.
-     * <p>
-     * S7-05: também se lia cada serviço, produto, cliente, quarto e cartão com uma consulta própria (o
-     * problema "N+1"): 50 reservas eram perto de 200 consultas, e em dados móveis cada uma é uma ida e
-     * volta à rede (5 a 8 s no total). Agora cada tipo é lido de uma vez para todas as reservas, com
-     * {@code IN (...)}: são cerca de 8 consultas, seja qual for o número de reservas.
+     * Lê as reservas numa só ligação (S6-01):
+     * <ol>
+     *   <li>uma consulta com {@code JOIN} traz cada reserva com o cliente, o quarto e o cartão (S9-01);</li>
+     *   <li>os serviços, os produtos e os equipamentos/produtos dos quartos são lidos de uma vez para todas
+     *       as reservas, com {@code IN (...)} (S7-05).</li>
+     * </ol>
+     * O número de consultas é sempre o mesmo, seja qual for o número de reservas (sem "uma consulta por
+     * linha"). Antes da S7-05, 50 reservas eram perto de 200 consultas.
      */
     private List<Reserva> listar(String sql, SqlUtil.Preparador p) {
-        List<Linha> linhas = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             p.preparar(ps);
+            Map<Integer, Cliente> clientes = new HashMap<>();
+            Map<Integer, Quarto> quartos = new LinkedHashMap<>();
+            Map<Integer, CartaoMagnetico> cartoes = new HashMap<>();
+            Map<Integer, List<ConsumoServico>> servicos = new LinkedHashMap<>();
+            Map<Integer, List<ProdutoReserva>> produtos = new HashMap<>();
+            List<Linha> linhas = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    int idCartao = rs.getInt("IdCartao");
-                    boolean semCartao = rs.wasNull();
-                    linhas.add(new Linha(rs.getInt("IdReserva"), rs.getInt("IdCliente"), rs.getInt("IdQuarto"),
-                            rs.getDate("DataEntrada").toLocalDate(), rs.getDate("DataSaida").toLocalDate(),
-                            EstadoReserva.valueOf(rs.getString("Estado")),
+                    int id = rs.getInt("IdReserva");
+                    // O mesmo cliente, quarto ou cartão em várias reservas fica o mesmo objeto.
+                    Cliente cliente = clientes.get(rs.getInt("IdCliente"));
+                    if (cliente == null) {
+                        cliente = new Cliente(rs.getInt("IdCliente"), rs.getString("Nome"), rs.getString("Nif"),
+                                rs.getString("Contacto"));
+                        clientes.put(cliente.getId(), cliente);
+                    }
+                    Quarto quarto = quartos.get(rs.getInt("IdQuarto"));
+                    if (quarto == null) {
+                        quarto = QuartoDAOSQL.mapear(rs);
+                        quartos.put(quarto.getId(), quarto);
+                    }
+                    CartaoMagnetico cartao = lerCartao(rs, cartoes);
+                    servicos.put(id, new ArrayList<>());
+                    produtos.put(id, new ArrayList<>());
+                    linhas.add(new Linha(id, cliente, quarto, cartao, rs.getDate("DataEntrada").toLocalDate(),
+                            rs.getDate("DataSaida").toLocalDate(), EstadoReserva.valueOf(rs.getString("Estado")),
                             SqlUtil.lerDataHora(rs, "DataCheckIn"), SqlUtil.lerDataHora(rs, "DataCheckOut"),
-                            semCartao ? null : idCartao,
-                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite"),
-                            new ArrayList<>(), new ArrayList<>()));
+                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite")));
                 }
             }
-            Map<Integer, Linha> porId = new HashMap<>();
-            for (Linha linha : linhas) {
-                porId.put(linha.id(), linha);
+            carregarServicos(conn, servicos);
+            carregarProdutos(conn, produtos);
+            QuartoDAOSQL.carregarEquipamentos(conn, quartos);
+            QuartoDAOSQL.carregarProdutos(conn, quartos);
+
+            List<Reserva> reservas = new ArrayList<>();
+            for (Linha l : linhas) {
+                // Reserva guardada antes de existirem as colunas de preço: usa os preços atuais do quarto.
+                BigDecimal precoBase = l.precoBase() != null ? l.precoBase() : l.quarto().getPrecoBase();
+                BigDecimal valorVista = l.valorVista() != null ? l.valorVista() : l.quarto().getSuplementoVista();
+                reservas.add(new Reserva(l.id(), l.cliente(), l.quarto(), l.entrada(), l.saida(), precoBase,
+                        valorVista, l.estado(), l.cartao(), l.checkIn(), l.checkOut(), servicos.get(l.id()),
+                        produtos.get(l.id())));
             }
-            carregarServicos(conn, porId);
-            carregarProdutos(conn, porId);
-            return montar(conn, linhas);
+            return reservas;
         } catch (SQLException e) {
             throw new DAOException("Não foi possível consultar as reservas.", e);
         }
     }
 
     /** Lê os serviços e extras de todas as reservas, com o valor e a forma de cobrança guardados na criação. */
-    private static void carregarServicos(Connection conn, Map<Integer, Linha> linhas) throws SQLException {
-        SqlUtil.emLotes(linhas.keySet(), (lote, marcas) -> {
+    private static void carregarServicos(Connection conn, Map<Integer, List<ConsumoServico>> porReserva)
+            throws SQLException {
+        SqlUtil.emLotes(porReserva.keySet(), (lote, marcas) -> {
             try (PreparedStatement ps = conn.prepareStatement(String.format(SQL_SERVICOS_DAS_RESERVAS, marcas))) {
                 SqlUtil.preencherIds(ps, 1, lote);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        linhas.get(rs.getInt("IdReserva")).servicos().add(new ConsumoServico(
+                        porReserva.get(rs.getInt("IdReserva")).add(new ConsumoServico(
                                 ServicoDAOSQL.mapear(rs), rs.getInt("Quantidade"),
                                 rs.getDate("Data").toLocalDate(), rs.getBigDecimal("ValorGuardado"),
                                 TipoCobranca.valueOf(rs.getString("CobrancaGuardada"))));
@@ -542,72 +645,50 @@ public class ReservaDAOSQL implements ReservaDAO {
     }
 
     /** Lê os produtos do stock usados por todas as reservas. */
-    private static void carregarProdutos(Connection conn, Map<Integer, Linha> linhas) throws SQLException {
-        SqlUtil.emLotes(linhas.keySet(), (lote, marcas) -> {
+    private static void carregarProdutos(Connection conn, Map<Integer, List<ProdutoReserva>> porReserva)
+            throws SQLException {
+        SqlUtil.emLotes(porReserva.keySet(), (lote, marcas) -> {
             try (PreparedStatement ps = conn.prepareStatement(String.format(SQL_PRODUTOS_DAS_RESERVAS, marcas))) {
                 SqlUtil.preencherIds(ps, 1, lote);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         Artigo artigo = new Artigo(rs.getInt("IdArtigo"), rs.getString("Nome"),
                                 rs.getString("Unidade"), rs.getInt("QuantidadeAtual"));
-                        linhas.get(rs.getInt("IdReserva")).produtos()
-                                .add(new ProdutoReserva(artigo, rs.getInt("Quantidade")));
+                        porReserva.get(rs.getInt("IdReserva")).add(new ProdutoReserva(artigo, rs.getInt("Quantidade")));
                     }
                 }
             }
         });
     }
 
-    /**
-     * Junta a cada linha o cliente, o quarto e o cartão. Os clientes, os quartos e os cartões de todas
-     * as reservas são lidos de uma vez, com a ligação {@code conn} (S7-05).
-     */
-    private static List<Reserva> montar(Connection conn, List<Linha> linhas) throws SQLException {
-        List<Integer> idsClientes = new ArrayList<>();
-        List<Integer> idsQuartos = new ArrayList<>();
-        List<Integer> idsCartoes = new ArrayList<>();
-        for (Linha l : linhas) {
-            idsClientes.add(l.idCliente());
-            idsQuartos.add(l.idQuarto());
-            if (l.idCartao() != null) {
-                idsCartoes.add(l.idCartao());
-            }
+    /** O cartão da linha atual (ou {@code null} se a reserva não tem cartão), sem repetir o mesmo cartão. */
+    private static CartaoMagnetico lerCartao(ResultSet rs, Map<Integer, CartaoMagnetico> lidos) throws SQLException {
+        int idCartao = rs.getInt("IdCartao");
+        if (rs.wasNull()) {
+            return null;
         }
-        Map<Integer, Cliente> clientes = ClienteDAOSQL.lerPorIds(conn, idsClientes);
-        Map<Integer, Quarto> quartos = QuartoDAOSQL.lerPorIds(conn, idsQuartos);
-        Map<Integer, CartaoMagnetico> cartoes = CartaoDAOSQL.lerPorIds(conn, idsCartoes);
-
-        List<Reserva> reservas = new ArrayList<>();
-        for (Linha l : linhas) {
-            Cliente cliente = existente(clientes, l.idCliente(),
-                    "O cliente " + l.idCliente() + " da reserva " + l.id() + " não existe.");
-            Quarto quarto = existente(quartos, l.idQuarto(),
-                    "O quarto " + l.idQuarto() + " da reserva " + l.id() + " não existe.");
-            CartaoMagnetico cartao = l.idCartao() == null ? null : existente(cartoes, l.idCartao(),
-                    "O cartão " + l.idCartao() + " da reserva " + l.id() + " não existe.");
-            // Reserva guardada antes de existirem as colunas de preço: usa os preços atuais do quarto.
-            BigDecimal precoBase = l.precoBase() != null ? l.precoBase() : quarto.getPrecoBase();
-            BigDecimal valorVista = l.valorVista() != null ? l.valorVista() : quarto.getSuplementoVista();
-            reservas.add(new Reserva(l.id(), cliente, quarto, l.entrada(), l.saida(), precoBase, valorVista,
-                    l.estado(), cartao, l.checkIn(), l.checkOut(), l.servicos(), l.produtos()));
+        CartaoMagnetico cartao = lidos.get(idCartao);
+        if (cartao == null) {
+            int dono = rs.getInt("CartaoDono");
+            Integer idDono = rs.wasNull() ? null : dono;
+            cartao = new CartaoMagnetico(idCartao, rs.getInt("CartaoNumero"), rs.getBoolean("CartaoMestre"),
+                    rs.getBoolean("CartaoAtivo"), idDono);
+            lidos.put(idCartao, cartao);
         }
-        return reservas;
+        return cartao;
     }
 
-    /** O registo com este id, já lido; se não existir, a reserva aponta para algo apagado. */
-    private static <T> T existente(Map<Integer, T> lidos, int id, String erroSeNaoExistir) {
-        T registo = lidos.get(id);
-        if (registo == null) {
-            throw new DAOException(erroSeNaoExistir);
-        }
-        return registo;
+    /** Uma reserva lida, à espera dos serviços e dos produtos (lidos a seguir, para todas de uma vez). */
+    private record Linha(int id, Cliente cliente, Quarto quarto, CartaoMagnetico cartao, LocalDate entrada,
+                         LocalDate saida, EstadoReserva estado, LocalDateTime checkIn, LocalDateTime checkOut,
+                         BigDecimal precoBase, BigDecimal valorVista) {
     }
 
     @Override
     public List<Reserva> listarPorEstados(List<EstadoReserva> estados, int pagina, int tamanhoPagina) {
         validarPaginacao(estados, pagina, tamanhoPagina);
         String marcas = String.join(", ", java.util.Collections.nCopies(estados.size(), "?"));
-        String sql = "SELECT " + COLUNAS + " FROM dbo.Reserva WHERE Estado IN (" + marcas + ") " + "ORDER BY DataEntrada DESC, IdReserva DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
+        String sql = SELECT + "WHERE r.Estado IN (" + marcas + ")" + ORDEM + " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
         return listar(sql, ps -> {
             int indice = 1;
             for (EstadoReserva estado : estados) {

@@ -40,12 +40,13 @@ public class PassagemDAOMemoria implements PassagemDAO {
     }
 
     @Override
-    public void inserir(Passagem passagem) {
+    public Passagem inserir(Passagem passagem) {
         if (procurarLocal(passagem.getLocal()).isEmpty()) {
             throw new DAOException("O local " + passagem.getLocal() + " não existe.");
         }
         passagem.setId(passagens.size() + 1);
         passagens.add(passagem);
+        return passagem;
     }
 
     @Override
