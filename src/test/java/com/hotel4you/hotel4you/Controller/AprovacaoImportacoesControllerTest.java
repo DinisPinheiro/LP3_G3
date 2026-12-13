@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.DAO.FornecedorDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.StockDAOMemoria;
@@ -53,8 +54,8 @@ class AprovacaoImportacoesControllerTest {
         stock = new StockDAOMemoria();
         sessao = new Sessao();
         xsd = new GestaoXsdController(new XsdDAOMemoria(), sessao);
-        envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao);
-        aprovacao = new AprovacaoImportacoesController(importacoes, new GestaoStockController(stock, sessao), xsd, sessao);
+        envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
+        aprovacao = new AprovacaoImportacoesController(importacoes, new GestaoStockController(stock, sessao), xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
 
         conta = utilizadores.inserir(Utilizador.novo("producthero", "segredo", "ProductHero", Perfil.FORNECEDOR));
         fornecedores.inserir(new Fornecedor(0, "ProductHero", "11PT920", "", "", "", "", conta.getId()));
@@ -187,8 +188,10 @@ class AprovacaoImportacoesControllerTest {
     void ficheiroDeFornecedorSemXsdNaoDaEntradaEFicaPendente() throws Exception {
         // Ficheiro enviado antes de o XSD passar a ser do fornecedor: o fornecedor ainda não tem XSD.
         Fornecedor fornecedor = fornecedores.procurarPorIdentificador("11PT920").orElseThrow();
+        Files.createDirectories(pasta.resolve("importacoes"));
+        Files.copy(recurso("ProductHero.xml"), pasta.resolve("importacoes").resolve("antigo.xml"));
         ImportacaoFornecedor antigo = importacoes.inserir(new ImportacaoFornecedor(fornecedor, "antigo.xml", "OC1",
-                Files.readAllBytes(recurso("ProductHero.xml")), java.time.LocalDateTime.now()));
+                java.time.LocalDateTime.now()));
         sessao.iniciar(gestor);
 
         assertThrows(XsdEmFaltaException.class, () -> aprovacao.aprovar(antigo.getId()));

@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.DAO;
 
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
+import com.hotel4you.hotel4you.Model.LinhaImportacao;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
 
 import java.util.List;
@@ -50,4 +51,14 @@ public interface ImportacaoDAO {
      * @throws DAOException se a importação não existir, já tiver sido decidida ou não for possível guardar
      */
     void guardarDecisao(ImportacaoFornecedor importacao);
+
+    /** Linhas guardadas de uma importação, pela ordem do ficheiro. */
+    List<LinhaImportacao> listarLinhas(int idImportacao);
+
+    /**
+     * Conteúdo das importações feitas antes de os ficheiros passarem para a pasta.
+     *
+     * @return o conteúdo guardado na base de dados, ou {@code null} se não houver
+     */
+    byte[] lerConteudoAntigo(int idImportacao);
 }

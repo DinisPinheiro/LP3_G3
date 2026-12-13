@@ -8,9 +8,12 @@ import com.hotel4you.hotel4you.Model.Utilizador;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
 import com.hotel4you.hotel4you.Model.enums.EstadoImportacao;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.Utils.XmlInvalidoException;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +34,7 @@ public class AprovacaoImportacoesController {
     private final GestaoStockController gestaoStock;
     private final GestaoXsdController gestaoXsd;
     private final Sessao sessao;
+    private final PastaImportacoes pasta;
 
     /**
      * @param importacaoDAO onde os ficheiros importados são guardados
@@ -39,11 +43,13 @@ public class AprovacaoImportacoesController {
      * @param sessao        sessão com o utilizador autenticado (gestor ou rececionista)
      */
     public AprovacaoImportacoesController(ImportacaoDAO importacaoDAO, GestaoStockController gestaoStock,
-                                          GestaoXsdController gestaoXsd, Sessao sessao) {
+                                          GestaoXsdController gestaoXsd, Sessao sessao,
+                                          PastaImportacoes pasta) {
         this.importacaoDAO = Objects.requireNonNull(importacaoDAO);
         this.gestaoStock = Objects.requireNonNull(gestaoStock);
         this.gestaoXsd = Objects.requireNonNull(gestaoXsd);
         this.sessao = Objects.requireNonNull(sessao);
+        this.pasta = Objects.requireNonNull(pasta);
     }
 
     /**
@@ -243,10 +249,42 @@ public class AprovacaoImportacoesController {
     private EncomendaFornecedor lerEncomenda(ImportacaoFornecedor importacao) {
         try {
             return LeitoresEncomenda.para(importacao.getFormato(), importacao.getFornecedor(), gestaoXsd)
-                    .ler(importacao.getConteudo());
+                    .ler(lerConteudo(importacao));
         } catch (IOException e) {
             throw new IllegalArgumentException("Não foi possível ler o ficheiro '" + importacao.getNomeFicheiro()
                     + "': " + e.getMessage(), e);
+        }
+    }
+
+    /** Copia o ficheiro original da importação para o sítio escolhido pelo utilizador. */
+    public void descarregar(int idImportacao, Path destino) {
+        exigirDecisor();
+        Objects.requireNonNull(destino, "Escolha onde guardar o ficheiro.");
+        byte[] conteudo = lerConteudo(obter(idImportacao));
+        try {
+            Files.write(destino, conteudo);
+        } catch (IOException e) {
+            throw new IllegalStateException("Não foi possível descarregar o ficheiro: " + e.getMessage(), e);
+        }
+    }
+
+    /** Lê o ficheiro da pasta de importações; as importações antigas ainda o têm na base de dados. */
+    private byte[] lerConteudo(ImportacaoFornecedor importacao) {
+        try {
+            if (pasta.existe(importacao.getNomeFicheiro())) {
+                return pasta.ler(importacao.getNomeFicheiro());
+            }
+            byte[] antigo = importacaoDAO.lerConteudoAntigo(importacao.getId());
+            if (antigo == null) {
+                throw new IllegalArgumentException("O ficheiro '" + importacao.getNomeFicheiro()
+                        + "' não está na pasta de importações (" + pasta.getPasta().toAbsolutePath() + ").");
+            }
+            return antigo;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Não foi possível ler o ficheiro '" + importacao.getNomeFicheiro()
+                    + "': " + e.getMessage(), e);
+        } catch (DAOException e) {
+            throw new AcessoDadosException(e.getMessage(), e);
         }
     }
 

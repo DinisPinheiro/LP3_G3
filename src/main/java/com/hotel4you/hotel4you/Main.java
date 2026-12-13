@@ -4,6 +4,7 @@ import com.hotel4you.hotel4you.Controller.*;
 import com.hotel4you.hotel4you.DAO.*;
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import com.hotel4you.hotel4you.Utils.Navegador;
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.View.*;
 
@@ -192,12 +193,15 @@ public class Main extends Application {
                         sessao
                 );
 
+        PastaImportacoes pastaImportacoes = PastaImportacoes.predefinida();
+
         ImportacaoFornecedorController importacaoFornecedorController =
                 new ImportacaoFornecedorController(
                         importacaoDAO,
                         fornecedorDAO,
                         gestaoXsdController,
-                        sessao
+                        sessao,
+                        pastaImportacoes
                 );
 
         AprovacaoImportacoesController aprovacaoImportacoesController =
@@ -205,7 +209,8 @@ public class Main extends Application {
                         importacaoDAO,
                         gestaoStockController,
                         gestaoXsdController,
-                        sessao
+                        sessao,
+                        pastaImportacoes
                 );
 
 

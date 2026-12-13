@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.Utils.PastaImportacoes;
 import com.hotel4you.hotel4you.DAO.FornecedorDAOMemoria;
 import com.hotel4you.hotel4you.DAO.ImportacaoDAOMemoria;
 import com.hotel4you.hotel4you.DAO.StockDAOMemoria;
@@ -58,8 +59,8 @@ class AprovacaoImportacoesJsonControllerTest {
         stock = new StockDAOMemoria();
         sessao = new Sessao();
         GestaoXsdController xsd = new GestaoXsdController(new XsdDAOMemoria(), sessao);
-        envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao);
-        aprovacao = new AprovacaoImportacoesController(importacoes, new GestaoStockController(stock, sessao), xsd, sessao);
+        envio = new ImportacaoFornecedorController(importacoes, fornecedores, xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
+        aprovacao = new AprovacaoImportacoesController(importacoes, new GestaoStockController(stock, sessao), xsd, sessao, new PastaImportacoes(pasta.resolve("importacoes")));
 
         contaLindustrie = utilizadores.inserir(Utilizador.novo("lindustrie", "segredo", "L'industrie Alimentaire",
                 Perfil.FORNECEDOR));
@@ -205,8 +206,9 @@ class AprovacaoImportacoesJsonControllerTest {
         // Um JSON inválido que chegou à base de dados (por outra via) não pode dar entrada em stock.
         Fornecedor fornecedor = fornecedores.procurarPorIdentificador("964070328").orElseThrow();
         ImportacaoFornecedor invalido = importacoes.inserir(new ImportacaoFornecedor(fornecedor, "invalido.json",
-                FormatoFicheiro.JSON, "X999X", Files.readAllBytes(json("LIndustrie_invalido.json")),
-                LocalDateTime.now()));
+                FormatoFicheiro.JSON, "X999X", LocalDateTime.now()));
+        Files.createDirectories(pasta.resolve("importacoes"));
+        Files.copy(json("LIndustrie_invalido.json"), pasta.resolve("importacoes").resolve("invalido.json"));
         sessao.iniciar(gestor);
 
         assertThrows(XmlInvalidoException.class, () -> aprovacao.aprovar(invalido.getId()));
@@ -221,9 +223,10 @@ class AprovacaoImportacoesJsonControllerTest {
         // A aprovação usa o formato guardado, não adivinha: um XML marcado como JSON é recusado.
         Fornecedor fornecedor = fornecedores.procurarPorIdentificador("11PT920").orElseThrow();
         ImportacaoFornecedor trocado = importacoes.inserir(new ImportacaoFornecedor(fornecedor, "entrega.json",
-                FormatoFicheiro.JSON, "OC1",
-                Files.readAllBytes(Paths.get("src", "test", "resources", "xml", "ProductHero.xml")),
-                LocalDateTime.now()));
+                FormatoFicheiro.JSON, "OC1", LocalDateTime.now()));
+        Files.createDirectories(pasta.resolve("importacoes"));
+        Files.copy(Paths.get("src", "test", "resources", "xml", "ProductHero.xml"),
+                pasta.resolve("importacoes").resolve("entrega.json"));
         sessao.iniciar(gestor);
 
         XmlInvalidoException erro = assertThrows(XmlInvalidoException.class, () -> aprovacao.aprovar(trocado.getId()));
