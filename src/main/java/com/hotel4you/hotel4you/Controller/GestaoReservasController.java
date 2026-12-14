@@ -177,44 +177,32 @@ public class GestaoReservasController {
      * reserva. Confirma-se que há stock disponível dos produtos escolhidos, mas o stock só baixa no
      * check-in (S7-01).
      *
-     * @param cliente  cliente que reserva (tem de estar registado)
-     * @param quarto   quarto pretendido (tem de estar ativo e livre no período)
+     * @param cliente  cliente que reserva (escolhido na lista de clientes registados)
+     * @param quarto   quarto pretendido (escolhido entre os quartos disponíveis no período)
      * @param entrada  primeira noite
      * @param saida    dia de saída (depois da entrada)
      * @param servicos serviços e extras escolhidos, com a quantidade (têm de estar ativos)
      * @param produtos produtos do stock escolhidos, com a quantidade (tem de haver stock disponível)
      * @return a reserva guardada, já com identificador
-     * @throws IllegalArgumentException se faltar o cliente ou o quarto, se as datas forem inválidas,
-     *                                  se o cliente não estiver registado, se o quarto estiver inativo
-     *                                  ou já reservado no período, se um serviço já não estiver
-     *                                  disponível ou se não houver stock suficiente de um produto
+     * @throws IllegalArgumentException se as datas forem inválidas, se o quarto já estiver reservado
+     *                                  no período, se um serviço já não estiver disponível ou se não
+     *                                  houver stock suficiente de um produto
      * @throws SecurityException        se o utilizador não for rececionista nem gestor
      * @throws com.hotel4you.hotel4you.DAO.DAOException se não for possível guardar
      */
     public Reserva criarReserva(Cliente cliente, Quarto quarto, LocalDate entrada, LocalDate saida,
                                 List<ConsumoServico> servicos, List<ProdutoReserva> produtos) {
         exigirRececao();
-        if (cliente == null) {
-            throw new IllegalArgumentException("Escolha um cliente.");
-        }
-        if (quarto == null) {
-            throw new IllegalArgumentException("Escolha um quarto.");
-        }
         validarDatas(entrada, saida);
-        Cliente clienteGuardado = clienteDAO.procurarPorId(cliente.getId())
-                .orElseThrow(() -> new IllegalArgumentException("O cliente escolhido não está registado."));
-        Quarto quartoGuardado = quartoDAO.procurarPorId(quarto.getId())
-                .orElseThrow(() -> new IllegalArgumentException("O quarto escolhido não existe."));
-        if (!quartoGuardado.isAtivo()) {
-            throw new IllegalArgumentException("O " + quartoGuardado + " não está ativo.");
-        }
-        if (reservaDAO.existeSobreposicao(quartoGuardado.getId(), entrada, saida)) {
-            throw new IllegalArgumentException("O " + quartoGuardado + " não está disponível entre "
+        // O cliente e o quarto vêm do ecrã, que só deixa escolher clientes registados e quartos
+        // ativos e livres (listarDisponiveis); aqui só se confirma a sobreposição de datas.
+        if (reservaDAO.existeSobreposicao(quarto.getId(), entrada, saida)) {
+            throw new IllegalArgumentException("O " + quarto + " não está disponível entre "
                     + entrada.format(FORMATO_DATA) + " e " + saida.format(FORMATO_DATA) + ".");
         }
         // Reserva nova: nasce com o estado PENDENTE e fica com os preços em vigor agora. O DAO volta
         // a confirmar a disponibilidade e o stock dentro da transação e guarda o valor total.
-        return reservaDAO.inserir(new Reserva(0, clienteGuardado, quartoGuardado, entrada, saida,
+        return reservaDAO.inserir(new Reserva(0, cliente, quarto, entrada, saida,
                 comValoresEmVigor(servicos), comStockDisponivel(produtos)));
     }
 

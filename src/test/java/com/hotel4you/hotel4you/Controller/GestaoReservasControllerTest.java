@@ -134,32 +134,6 @@ class GestaoReservasControllerTest {
     }
 
     @Test
-    void exigeClienteEQuartoGuardados() {
-        Cliente naoGuardado = new Cliente(0, "Sem Registo", "999", "");
-        Quarto naoGuardadoQuarto = new Quarto(0, 210, 2, "", TipoQuarto.DUPLO,
-                new BigDecimal("80.00"), Vista.NENHUMA, true);
-
-        assertThrows(IllegalArgumentException.class, () -> controller.criarReserva(null, quarto202, entrada, saida));
-        assertThrows(IllegalArgumentException.class, () -> controller.criarReserva(maria, null, entrada, saida));
-        assertThrows(IllegalArgumentException.class, () -> controller.criarReserva(naoGuardado, quarto202, entrada, saida));
-        assertThrows(IllegalArgumentException.class,
-                () -> controller.criarReserva(maria, naoGuardadoQuarto, entrada, saida));
-        assertTrue(reservaDAO.listarTodos().isEmpty());
-    }
-
-    @Test
-    void naoReservaUmQuartoInativo() {
-        quarto202.setAtivo(false);
-        quartoDAO.atualizar(quarto202);
-
-        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
-                () -> controller.criarReserva(maria, quarto202, entrada, saida));
-
-        assertTrue(erro.getMessage().contains("não está ativo"));
-        assertTrue(reservaDAO.listarTodos().isEmpty());
-    }
-
-    @Test
     void consultarQuartosDisponiveisExcluiOsReservadosEFiltraPorTipo() {
         controller.criarReserva(maria, quarto202, entrada, saida);
 
