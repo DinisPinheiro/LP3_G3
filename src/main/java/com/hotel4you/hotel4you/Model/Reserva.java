@@ -360,17 +360,20 @@ public class Reserva {
      * @throws IllegalStateException se a reserva já tiver check-out ou estiver cancelada
      */
     public List<MovimentoStock> cancelar(LocalDateTime quando, List<Artigo> stock, Utilizador quem) {
-        Objects.requireNonNull(quando, "O momento do cancelamento é obrigatório.");
-        Objects.requireNonNull(stock, "O stock é obrigatório.");
-        Objects.requireNonNull(quem, "O utilizador é obrigatório.");
-        if (estado != EstadoReserva.CHECK_IN) {
-            cancelar();
-            return List.of();
+        if (quando == null || stock == null || quem == null) {
+            throw new NullPointerException("O momento, o stock e o utilizador são obrigatórios.");
         }
-        List<MovimentoStock> consumidos = reporStock(quando, stock, quem, "Consumo na reserva cancelada n.º ", false);
-        this.estado = EstadoReserva.CANCELADA;
-        if (cartao != null) {
-            cartao.desativar();
+        List<MovimentoStock> consumidos = new ArrayList<>();
+        if (estado == EstadoReserva.CHECK_IN) {
+            // Os não consumíveis voltam ao stock; os consumíveis são devolvidos nesta lista.
+            consumidos = reporStock(quando, stock, quem, "Consumo na reserva cancelada n.º ", false);
+            if (cartao != null) {
+                cartao.desativar();
+            }
+            this.estado = EstadoReserva.CANCELADA;
+        } else {
+            // Sem check-in o stock não muda. Se não estiver pendente, cancelar() dá erro.
+            cancelar();
         }
         return consumidos;
     }

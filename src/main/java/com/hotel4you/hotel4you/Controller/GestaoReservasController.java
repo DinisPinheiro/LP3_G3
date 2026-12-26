@@ -297,9 +297,14 @@ public class GestaoReservasController {
                     + " não pode ser cancelada porque o check-out já foi efetuado.");
         }
         EstadoReserva estadoAnterior = reserva.getEstado();
-        List<Artigo> stock = estadoAnterior == EstadoReserva.CHECK_IN ? stockDAO.listarArtigos() : List.of();
-        Utilizador quem = sessao.getUtilizadorAtual()
-                .orElseThrow(() -> new SecurityException("Inicie sessão."));
+        List<Artigo> stock = new ArrayList<>();
+        if (estadoAnterior == EstadoReserva.CHECK_IN) {
+            stock = stockDAO.listarArtigos();
+        }
+        if (!sessao.getUtilizadorAtual().isPresent()) {
+            throw new SecurityException("Inicie sessão.");
+        }
+        Utilizador quem = sessao.getUtilizadorAtual().get();
         List<MovimentoStock> consumidos = reserva.cancelar(LocalDateTime.now(), stock, quem);
         reservaDAO.cancelar(reserva, estadoAnterior, consumidos);
         return reserva;

@@ -237,24 +237,31 @@ public class ReservaDAOSQL implements ReservaDAO {
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // "Estado = ?" garante que ninguém fez check-in ou check-out entretanto.
-                int linhas = SqlUtil.executar(conn,
-                        "UPDATE dbo.Reserva SET Estado = ?, ValorTotal = ? WHERE IdReserva = ? AND Estado = ?", ps -> {
-                            ps.setString(1, reserva.getEstado().name());
-                            ps.setBigDecimal(2, valorTotal(reserva));
-                            ps.setInt(3, reserva.getId());
-                            ps.setString(4, estadoAnterior.name());
-                        });
-                if (linhas != 1) {
-                    throw new DAOException("A reserva n.º " + reserva.getId()
-                            + " foi alterada entretanto ou já não existe. Atualize a lista e tente de novo.");
+                // 1. Estado da reserva (é o que liberta o quarto). "Estado = ?" garante que ninguém
+                //    fez check-in ou check-out entretanto.
+                String sqlReserva = "UPDATE dbo.Reserva SET Estado = ?, ValorTotal = ? "
+                        + "WHERE IdReserva = ? AND Estado = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlReserva)) {
+                    ps.setString(1, reserva.getEstado().name());
+                    ps.setBigDecimal(2, valorTotal(reserva));
+                    ps.setInt(3, reserva.getId());
+                    ps.setString(4, estadoAnterior.name());
+                    int linhas = ps.executeUpdate();
+                    if (linhas != 1) {
+                        throw new DAOException("A reserva n.º " + reserva.getId()
+                                + " foi alterada entretanto ou já não existe. Atualize a lista e tente de novo.");
+                    }
                 }
+                // 2. Cartão do check-in (fica desativado).
                 if (cartao != null) {
-                    SqlUtil.executar(conn, "UPDATE dbo.CartaoMagnetico SET Ativo = ? WHERE IdCartao = ?", ps -> {
+                    String sqlCartao = "UPDATE dbo.CartaoMagnetico SET Ativo = ? WHERE IdCartao = ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sqlCartao)) {
                         ps.setBoolean(1, cartao.isAtivo());
                         ps.setInt(2, cartao.getId());
-                    });
+                        ps.executeUpdate();
+                    }
                 }
+                // 3. Stock: saída dos consumíveis.
                 StockDAOSQL.registarSaidas(conn, consumos);
                 conn.commit();
             } catch (SQLException | RuntimeException e) {

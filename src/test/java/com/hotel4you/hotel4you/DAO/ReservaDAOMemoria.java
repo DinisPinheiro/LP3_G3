@@ -34,6 +34,27 @@ public class ReservaDAOMemoria implements ReservaDAO {
     }
 
     /**
+     * Pesquisa por parte do nome do cliente, parte do número do quarto ou número da reserva.
+     */
+    @Override
+    public List<Reserva> pesquisar(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return listarTodos();
+        }
+        String procurado = texto.trim().toLowerCase();
+        List<Reserva> encontradas = new ArrayList<>();
+        for (Reserva reserva : listarTodos()) {
+            String nome = reserva.getCliente().getNome().toLowerCase();
+            String numeroQuarto = String.valueOf(reserva.getQuarto().getNumero());
+            String id = String.valueOf(reserva.getId());
+            if (nome.contains(procurado) || numeroQuarto.contains(procurado) || id.equals(procurado)) {
+                encontradas.add(reserva);
+            }
+        }
+        return encontradas;
+    }
+
+    /**
      * Guarda o cancelamento. O stock é descontado primeiro: se falhar, a reserva não é guardada.
      */
     @Override

@@ -1,6 +1,9 @@
 package com.hotel4you.hotel4you.DAO;
 
+import com.hotel4you.hotel4you.Model.CartaoMagnetico;
+import com.hotel4you.hotel4you.Model.FuncionarioComCartao;
 import com.hotel4you.hotel4you.Model.Utilizador;
+import com.hotel4you.hotel4you.Model.enums.Perfil;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,6 +22,51 @@ public class UtilizadorDAOMemoria implements UtilizadorDAO {
 
     private final Map<Integer, Utilizador> utilizadores = new LinkedHashMap<>();
     private int proximoId = 1;
+
+    /** Onde estão os cartões; {@code null} se o teste não usa cartões. */
+    private final CartaoDAO cartaoDAO;
+
+    public UtilizadorDAOMemoria() {
+        this(null);
+    }
+
+    public UtilizadorDAOMemoria(CartaoDAO cartaoDAO) {
+        this.cartaoDAO = cartaoDAO;
+    }
+
+    @Override
+    public Optional<Utilizador> procurarAtivoPorUsername(String username) {
+        Optional<Utilizador> utilizador = procurarPorUsername(username);
+        if (utilizador.isPresent() && utilizador.get().isAtivo()) {
+            return utilizador;
+        }
+        return Optional.empty();
+    }
+
+    /** Os gestores partilham os cartões 1 e 2; os outros têm o seu próprio cartão (ou nenhum). */
+    @Override
+    public List<FuncionarioComCartao> listarComCartoes() {
+        List<FuncionarioComCartao> lista = new ArrayList<>();
+        for (Utilizador utilizador : utilizadores.values()) {
+            CartaoMagnetico cartao = null;
+            CartaoMagnetico segundo = null;
+            if (cartaoDAO != null) {
+                for (CartaoMagnetico c : cartaoDAO.listarTodos()) {
+                    if (utilizador.getPerfil() == Perfil.GESTOR) {
+                        if (c.getNumero() == 1) {
+                            cartao = c;
+                        } else if (c.getNumero() == 2) {
+                            segundo = c;
+                        }
+                    } else if (c.isDeFuncionario() && c.getIdUtilizador() == utilizador.getId()) {
+                        cartao = c;
+                    }
+                }
+            }
+            lista.add(new FuncionarioComCartao(utilizador, cartao, segundo));
+        }
+        return lista;
+    }
 
     @Override
     public Utilizador inserir(Utilizador utilizador) {

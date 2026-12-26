@@ -79,6 +79,9 @@ public class StockDAOMemoria implements StockDAO {
                     .merge(guardado.getIdentificador().toLowerCase(), (Integer) entrada[1], Integer::sum);
         }
         proximoIdArtigo = idArtigo;
+        for (MovimentoStock entrada : entradas) {   // S10-02: fica registada a origem
+            entrada.definirOrigem(guardado.getNome(), encomenda == null ? null : encomenda.numero());
+        }
         movimentos.addAll(entradas);
         if (encomenda != null) {
             encomendas.add(encomenda);
@@ -157,6 +160,28 @@ public class StockDAOMemoria implements StockDAO {
     }
 
     /** O stock de um artigo por fornecedor, pela ordem em que cada fornecedor deu a primeira entrada. */
+    @Override
+    public List<MovimentoStock> listarEntradas(int idArtigo) {
+        List<MovimentoStock> entradas = new ArrayList<>();
+        for (MovimentoStock movimento : movimentos) {
+            if (movimento.getArtigo().getId() == idArtigo && movimento.getTipo() == TipoMovimento.ENTRADA) {
+                entradas.add(movimento);
+            }
+        }
+        return entradas;
+    }
+
+    @Override
+    public List<MovimentoStock> listarSaidas(int idArtigo) {
+        List<MovimentoStock> saidas = new ArrayList<>();
+        for (MovimentoStock movimento : listarSaidas()) {
+            if (movimento.getArtigo().getId() == idArtigo) {
+                saidas.add(movimento);
+            }
+        }
+        return saidas;
+    }
+
     private List<StockFornecedor> stockDe(String nomeArtigo) {
         List<StockFornecedor> lista = new ArrayList<>();
         Map<String, Integer> quantidades = stockPorFornecedor.getOrDefault(nomeArtigo.toLowerCase(), Map.of());

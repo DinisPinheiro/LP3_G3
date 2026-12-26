@@ -37,6 +37,10 @@ public class HistoricoMovimentosViewController {
     @FXML
     private Label labelMensagem;
     @FXML
+    private Label labelResumo;
+    @FXML
+    private TableColumn<MovimentoStock, String> colunaOrigem;
+    @FXML
     private TableView<MovimentoStock> tabelaMovimentos;
     @FXML
     private TableColumn<MovimentoStock, String> colunaData;
@@ -76,6 +80,7 @@ public class HistoricoMovimentosViewController {
         colunaTipo.setCellValueFactory(c -> texto(descreverTipo(c.getValue())));
         colunaQuantidade.setCellValueFactory(c -> texto(c.getValue().getQuantidade() + " "
                 + c.getValue().getArtigo().getUnidade()));
+        colunaOrigem.setCellValueFactory(c -> texto(c.getValue().descreverOrigem()));
         colunaReservaQuarto.setCellValueFactory(c -> texto(c.getValue().descreverReservaQuarto()));
         colunaDetalhe.setCellValueFactory(c -> texto(c.getValue().getJustificacao()));
         colunaUtilizador.setCellValueFactory(c -> texto(c.getValue().getUtilizador().getNome()));
@@ -122,10 +127,15 @@ public class HistoricoMovimentosViewController {
             tabelaMovimentos.setItems(FXCollections.observableArrayList(List.of()));
             tabelaMovimentos.setPlaceholder(new Label(MENSAGEM_SEM_PRODUTO));
             labelMensagem.setText("");
+            labelResumo.setText("");
             return;
         }
         labelMensagem.setStyle("");
         labelMensagem.setText("A carregar...");
+        labelResumo.setText("");
+        SegundoPlano.executar("Totais do produto", () -> controller.resumoHistorico(artigo.getId()),
+                resumo -> labelResumo.setText(resumo),
+                erro -> mostrarErro(erro.getMessage()));
         SegundoPlano.executar("Histórico de movimentos", () -> controller.consultarMovimentos(artigo.getId()),
                 movimentos -> {
                     tabelaMovimentos.setItems(FXCollections.observableArrayList(movimentos));

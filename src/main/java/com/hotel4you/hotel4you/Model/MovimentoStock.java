@@ -2,6 +2,9 @@ package com.hotel4you.hotel4you.Model;
 
 import com.hotel4you.hotel4you.Model.enums.TipoMovimento;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -24,6 +27,9 @@ public class MovimentoStock {
     private final String justificacao;
     private final Integer idReserva;
     private final Integer numeroQuarto;
+    /** S10-02: origem das entradas (fornecedor e número da encomenda); {@code null} se não houver. */
+    private String nomeFornecedor;
+    private String numeroEncomenda;
 
     /** Tamanho máximo da justificação (coluna dbo.MovimentoStock.Justificacao). */
     public static final int MAX_JUSTIFICACAO = 200;
@@ -138,5 +144,55 @@ public class MovimentoStock {
         String reserva = idReserva == null ? "" : "Reserva " + idReserva;
         String quarto = numeroQuarto == null ? "" : "Quarto " + numeroQuarto;
         return reserva.isEmpty() || quarto.isEmpty() ? reserva + quarto : reserva + " · " + quarto;
+    }
+
+    public void definirOrigem(String nomeFornecedor, String numeroEncomenda) {
+        this.nomeFornecedor = nomeFornecedor;
+        this.numeroEncomenda = numeroEncomenda;
+    }
+
+    public String getNomeFornecedor() {
+        return nomeFornecedor;
+    }
+
+    public String getNumeroEncomenda() {
+        return numeroEncomenda;
+    }
+
+    /** @return o fornecedor e a encomenda da entrada, ou "-" se o movimento não os tiver */
+    public String descreverOrigem() {
+        if (nomeFornecedor == null) {
+            return "-";
+        }
+        if (numeroEncomenda == null) {
+            return nomeFornecedor;
+        }
+        return nomeFornecedor + " · Encomenda " + numeroEncomenda;
+    }
+
+    /** Soma as quantidades de uma lista de movimentos. */
+    public static int somarQuantidades(List<MovimentoStock> movimentos) {
+        int total = 0;
+        for (MovimentoStock movimento : movimentos) {
+            total += movimento.getQuantidade();
+        }
+        return total;
+    }
+
+    /** Soma as entradas de cada fornecedor (ex.: A = 100 e B = 100). */
+    public static Map<String, Integer> somarPorFornecedor(List<MovimentoStock> entradas) {
+        Map<String, Integer> totais = new LinkedHashMap<>();
+        for (MovimentoStock entrada : entradas) {
+            String nome = entrada.getNomeFornecedor();
+            if (nome == null) {
+                nome = "Fornecedor desconhecido";
+            }
+            if (totais.containsKey(nome)) {
+                totais.put(nome, totais.get(nome) + entrada.getQuantidade());
+            } else {
+                totais.put(nome, entrada.getQuantidade());
+            }
+        }
+        return totais;
     }
 }

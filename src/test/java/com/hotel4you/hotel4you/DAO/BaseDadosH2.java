@@ -107,7 +107,9 @@ public final class BaseDadosH2 implements BaseDadosTeste {
                         + "PasswordHash VARCHAR(200), Nome NVARCHAR(100), Perfil VARCHAR(30), Ativo BIT)",
                 "CREATE TABLE dbo.MovimentoStock (IdMovimento INT IDENTITY(1,1) PRIMARY KEY, IdArtigo INT NOT NULL, "
                         + "IdUtilizador INT NOT NULL, Tipo VARCHAR(12) NOT NULL, Quantidade INT NOT NULL, "
-                        + "DataHora TIMESTAMP NOT NULL, Justificacao NVARCHAR(200) NOT NULL DEFAULT '', IdReserva INT)",
+                        + "DataHora TIMESTAMP NOT NULL, Justificacao NVARCHAR(200) NOT NULL DEFAULT '', IdReserva INT, "
+                        + "IdFornecedor INT, IdEncomenda INT)",
+                "CREATE TABLE dbo.Encomenda (IdEncomenda INT IDENTITY(1,1) PRIMARY KEY, Numero VARCHAR(30))",
                 "CREATE TABLE dbo.ArtigoFornecedor (IdArtigo INT NOT NULL, IdFornecedor INT NOT NULL, "
                         + "Quantidade INT NOT NULL DEFAULT 0, UltimaEntrada TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
                         + "PrecoUnitario DECIMAL(10,2), UnidadePreco VARCHAR(20), TaxaPercent INT, "

@@ -77,8 +77,8 @@ public class StockDAOSQL implements StockDAO {
                     + "QuantidadeCaixas, QuantidadeUnidades, PrecoUnitario, UnidadePreco, TaxaPercent, "
                     + "ValorSemTaxa, ValorTaxa, TotalLinha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     private static final String SQL_INSERIR_MOVIMENTO =
-            "INSERT INTO dbo.MovimentoStock (IdArtigo, IdUtilizador, Tipo, Quantidade, DataHora, Justificacao, IdReserva) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+            "INSERT INTO dbo.MovimentoStock (IdArtigo, IdUtilizador, Tipo, Quantidade, DataHora, Justificacao, IdReserva, "
+                    + "IdFornecedor, IdEncomenda) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
     /** S9-06: soma a entrada à quantidade do fornecedor neste produto (sem mexer no preço). */
     private static final String SQL_SOMAR_STOCK_FORNECEDOR =
             "UPDATE dbo.ArtigoFornecedor SET Quantidade = Quantidade + ?, UltimaEntrada = ? "
@@ -113,19 +113,30 @@ public class StockDAOSQL implements StockDAO {
     /** Movimentos de stock com o artigo, o utilizador e, S9-08, a reserva e o quarto (quando há). */
     private static final String SQL_MOVIMENTOS =
             "SELECT m.Tipo, m.Quantidade, m.DataHora, m.Justificacao, m.IdReserva, q.Numero AS NumeroQuarto, "
+                    + "f.Nome AS NomeFornecedor, e.Numero AS NumeroEncomenda, "
                     + "a.IdArtigo, a.Nome AS NomeArtigo, a.Unidade, a.QuantidadeAtual, a.Consumivel, "
                     + "u.IdUtilizador, u.Username, u.PasswordHash, u.Nome AS NomeUtilizador, u.Perfil, u.Ativo "
                     + "FROM dbo.MovimentoStock m "
                     + "JOIN dbo.Artigo a ON a.IdArtigo = m.IdArtigo "
                     + "JOIN dbo.Utilizador u ON u.IdUtilizador = m.IdUtilizador "
                     + "LEFT JOIN dbo.Reserva r ON r.IdReserva = m.IdReserva "
-                    + "LEFT JOIN dbo.Quarto q ON q.IdQuarto = r.IdQuarto ";
+                    + "LEFT JOIN dbo.Quarto q ON q.IdQuarto = r.IdQuarto "
+                    + "LEFT JOIN dbo.Fornecedor f ON f.IdFornecedor = m.IdFornecedor "
+                    + "LEFT JOIN dbo.Encomenda e ON e.IdEncomenda = m.IdEncomenda ";
     private static final String SQL_LISTAR_SAIDAS = SQL_MOVIMENTOS
             + "WHERE m.Tipo IN ('SAIDA', 'UTILIZACAO') "
             + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
     /** S9-08: todos os movimentos de um só produto. */
     private static final String SQL_LISTAR_MOVIMENTOS_ARTIGO = SQL_MOVIMENTOS
             + "WHERE m.IdArtigo = ? "
+            + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
+    /** S10-02: entradas de um produto mestre. */
+    private static final String SQL_LISTAR_ENTRADAS_ARTIGO = SQL_MOVIMENTOS
+            + "WHERE m.IdArtigo = ? AND m.Tipo = 'ENTRADA' "
+            + "ORDER BY m.DataHora, m.IdMovimento";
+    /** S10-02: saídas e consumos de um produto mestre. */
+    private static final String SQL_LISTAR_SAIDAS_ARTIGO = SQL_MOVIMENTOS
+            + "WHERE m.IdArtigo = ? AND m.Tipo IN ('SAIDA', 'UTILIZACAO') "
             + "ORDER BY m.DataHora DESC, m.IdMovimento DESC";
     /**
      * Quantidade do artigo {@code a} em uso nas reservas com check-in (S7-01): o stock só baixa no
@@ -271,7 +282,7 @@ public class StockDAOSQL implements StockDAO {
         exigirSaidas(saidas);
         for (MovimentoStock saida : saidas) {
             descontar(conn, saida);
-            inserirMovimento(conn, saida.getArtigo().getId(), saida);
+            inserirMovimento(conn, saida.getArtigo().getId(), saida, saida.getJustificacao(), null, null);
         }
     }
 
@@ -312,6 +323,32 @@ public class StockDAOSQL implements StockDAO {
             }
         } catch (SQLException e) {
             throw new DAOException("Não foi possível consultar o histórico de movimentos do produto.", e);
+        }
+    }
+
+    @Override
+    public List<MovimentoStock> listarEntradas(int idArtigo) {
+        return listarDoArtigo(SQL_LISTAR_ENTRADAS_ARTIGO, idArtigo);
+    }
+
+    @Override
+    public List<MovimentoStock> listarSaidas(int idArtigo) {
+        return listarDoArtigo(SQL_LISTAR_SAIDAS_ARTIGO, idArtigo);
+    }
+
+    private List<MovimentoStock> listarDoArtigo(String sql, int idArtigo) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idArtigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<MovimentoStock> movimentos = new ArrayList<>();
+                while (rs.next()) {
+                    movimentos.add(mapearMovimento(rs));
+                }
+                return movimentos;
+            }
+        } catch (SQLException e) {
+            throw new DAOException("Não foi possível consultar o histórico do produto.", e);
         }
     }
 
@@ -411,14 +448,10 @@ public class StockDAOSQL implements StockDAO {
         }
     }
 
-    private static void inserirMovimento(Connection conn, int idArtigo, MovimentoStock movimento) throws SQLException {
-        inserirMovimento(conn, idArtigo, movimento, movimento.getJustificacao());
-    }
-
-    /** Guarda o movimento com o texto indicado (nas entradas, a encomenda e o fornecedor) e a reserva, se houver (S9-08). */
     private static void inserirMovimento(Connection conn, int idArtigo, MovimentoStock movimento,
-                                         String justificacao) throws SQLException {
-        SqlUtil.executar(conn, SQL_INSERIR_MOVIMENTO, ps -> {
+                                         String justificacao, Integer idFornecedor,
+                                         Integer idEncomenda) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(SQL_INSERIR_MOVIMENTO)) {
             ps.setInt(1, idArtigo);
             ps.setInt(2, movimento.getUtilizador().getId());
             ps.setString(3, movimento.getTipo().name());
@@ -426,10 +459,12 @@ public class StockDAOSQL implements StockDAO {
             SqlUtil.definirDataHora(ps, 5, movimento.getDataHora());
             ps.setString(6, justificacao);
             definirInteiroOuNulo(ps, 7, movimento.getIdReserva());
-        });
+            definirInteiroOuNulo(ps, 8, idFornecedor);
+            definirInteiroOuNulo(ps, 9, idEncomenda);
+            ps.executeUpdate();
+        }
     }
 
-    /** Usa o fornecedor já guardado com o mesmo identificador ou guarda-o como novo. */
     private static void guardarFornecedor(Connection conn, Fornecedor fornecedor) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(SQL_FORNECEDOR_POR_IDENTIFICADOR)) {
             ps.setString(1, fornecedor.getIdentificador());
@@ -508,7 +543,11 @@ public class StockDAOSQL implements StockDAO {
             });
         }
         registarStockDoFornecedor(conn, fornecedor, atualizado.getId(), entrada, linha);   // S9-06
-        inserirMovimento(conn, atualizado.getId(), entrada, origem);
+        Integer encomendaDaEntrada = null;
+        if (idEncomenda > 0) {
+            encomendaDaEntrada = idEncomenda;
+        }
+        inserirMovimento(conn, atualizado.getId(), entrada, origem, fornecedor.getId(), encomendaDaEntrada);
         if (linha != null) {
             guardarLinha(conn, idEncomenda, atualizado.getId(), pedido.getUnidade(), entrada.getQuantidade(), linha);
         }
@@ -631,9 +670,11 @@ public class StockDAOSQL implements StockDAO {
         boolean semReserva = rs.wasNull();
         int numeroQuarto = rs.getInt("NumeroQuarto");
         boolean semQuarto = rs.wasNull();
-        return new MovimentoStock(TipoMovimento.valueOf(rs.getString("Tipo").trim()),
+        MovimentoStock movimento = new MovimentoStock(TipoMovimento.valueOf(rs.getString("Tipo").trim()),
                 rs.getInt("Quantidade"), SqlUtil.lerDataHora(rs, "DataHora"), utilizador, artigo,
                 rs.getString("Justificacao"), semReserva ? null : idReserva, semQuarto ? null : numeroQuarto);
+        movimento.definirOrigem(rs.getString("NomeFornecedor"), rs.getString("NumeroEncomenda"));
+        return movimento;
     }
 
     /** Guarda a linha da encomenda com os valores calculados (valor sem taxa, taxa e total da linha). */
