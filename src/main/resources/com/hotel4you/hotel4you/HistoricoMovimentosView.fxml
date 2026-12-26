@@ -28,6 +28,7 @@
         <Button text="Atualizar" onAction="#onAtualizar"/>
     </HBox>
 
+    <Label fx:id="labelResumo" wrapText="true" style="-fx-font-weight: bold;"/>
     <Label fx:id="labelMensagem" wrapText="true"/>
 
     <TableView fx:id="tabelaMovimentos" VBox.vgrow="ALWAYS">
@@ -38,6 +39,7 @@
             <TableColumn fx:id="colunaData" text="Data/hora" minWidth="110"/>
             <TableColumn fx:id="colunaTipo" text="Tipo" minWidth="75"/>
             <TableColumn fx:id="colunaQuantidade" text="Quantidade" minWidth="80"/>
+            <TableColumn fx:id="colunaOrigem" text="Fornecedor / encomenda" minWidth="170"/>
             <TableColumn fx:id="colunaReservaQuarto" text="Reserva / quarto" minWidth="140"/>
             <TableColumn fx:id="colunaDetalhe" text="Detalhe" minWidth="260"/>
             <TableColumn fx:id="colunaUtilizador" text="Utilizador" minWidth="110"/>

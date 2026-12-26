@@ -125,6 +125,12 @@ public interface StockDAO {
      */
     List<MovimentoStock> listarMovimentos(int idArtigo);
 
+    /** S10-02: só as entradas de um produto mestre, da mais antiga para a mais recente. */
+    List<MovimentoStock> listarEntradas(int idArtigo);
+
+    /** S10-02: só as saídas e os consumos de um produto mestre, do mais recente para o mais antigo. */
+    List<MovimentoStock> listarSaidas(int idArtigo);
+
     /**
      * Indica se um artigo é consumível (gasta-se com o uso e no check-out não volta ao stock).
      *

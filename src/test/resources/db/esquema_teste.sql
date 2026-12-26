@@ -477,3 +477,11 @@ CREATE TABLE dbo.SugestaoReclamacao (
                                         CONSTRAINT CK_Sugestao_Tratamento CHECK (Estado <> 'RESOLVIDA'
                                             OR (DataTratamento IS NOT NULL AND IdUtilizadorTratamento IS NOT NULL))
 );
+
+-- S10-02: origem das entradas (fornecedor e encomenda) em cada movimento
+ALTER TABLE dbo.MovimentoStock ADD COLUMN IdFornecedor INT NULL;
+ALTER TABLE dbo.MovimentoStock ADD COLUMN IdEncomenda INT NULL;
+ALTER TABLE dbo.MovimentoStock ADD CONSTRAINT FK_Movimento_Fornecedor
+    FOREIGN KEY (IdFornecedor) REFERENCES dbo.Fornecedor (IdFornecedor);
+ALTER TABLE dbo.MovimentoStock ADD CONSTRAINT FK_Movimento_Encomenda
+    FOREIGN KEY (IdEncomenda) REFERENCES dbo.Encomenda (IdEncomenda);

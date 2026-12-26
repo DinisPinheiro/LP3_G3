@@ -50,7 +50,12 @@ class CancelamentoReservaControllerTest {
     }
 
     private Artigo artigo(String nome) {
-        return stockDAO.listarArtigos().stream().filter(a -> a.getNome().equals(nome)).findFirst().orElseThrow();
+        for (Artigo a : stockDAO.listarArtigos()) {
+            if (a.getNome().equals(nome)) {
+                return a;
+            }
+        }
+        throw new AssertionError("Não existe o artigo " + nome);
     }
 
     private CartaoMagnetico fazerCheckIn() {
@@ -106,5 +111,17 @@ class CancelamentoReservaControllerTest {
         controller.cancelarReserva(reserva.getId());
 
         assertFalse(quartoOcupado());
+    }
+
+    @Test
+    void depoisDeCancelarPodeReservarAsMesmasDatas() {
+        fazerCheckIn();
+        controller.cancelarReserva(reserva.getId());
+
+        Reserva nova = reservaDAO.inserir(new Reserva(0, new Cliente(2, "Rui", "PT2", "920000000"), quarto,
+                entrada, saida));
+
+        assertEquals(EstadoReserva.PENDENTE, nova.getEstado());
+        assertTrue(quartoOcupado());
     }
 }

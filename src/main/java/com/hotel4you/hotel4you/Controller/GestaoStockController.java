@@ -282,6 +282,31 @@ public class GestaoStockController {
     }
 
     /**
+     * Totais do produto mestre (S10-02): entradas por fornecedor, total das entradas e total das saídas.
+     *
+     * @param idArtigo identificador do produto mestre
+     * @return o texto a mostrar por cima do histórico
+     */
+    public String resumoHistorico(int idArtigo) {
+        exigirStock();
+        procurarArtigo(idArtigo);
+        try {
+            List<MovimentoStock> entradas = stockDAO.listarEntradas(idArtigo);
+            List<MovimentoStock> saidas = stockDAO.listarSaidas(idArtigo);
+            String texto = "Entradas:";
+            Map<String, Integer> porFornecedor = MovimentoStock.somarPorFornecedor(entradas);
+            for (String fornecedor : porFornecedor.keySet()) {
+                texto += " " + fornecedor + " " + porFornecedor.get(fornecedor) + ";";
+            }
+            texto += " total " + MovimentoStock.somarQuantidades(entradas);
+            texto += " | Saídas e consumos: " + MovimentoStock.somarQuantidades(saidas);
+            return texto;
+        } catch (DAOException e) {
+            throw new AcessoDadosException(e.getMessage(), e);
+        }
+    }
+
+    /**
      * Consulta o stock atual de todos os artigos.
      *
      * @return os artigos com a quantidade em stock e o fornecedor, ordenados por nome
