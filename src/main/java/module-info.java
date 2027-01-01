@@ -3,6 +3,7 @@ module com.hotel4you.hotel4you {
     requires javafx.fxml;
     requires java.sql;
     requires java.xml;
+    requires java.net.http;
     requires com.fasterxml.jackson.databind;
     requires com.microsoft.sqlserver.jdbc;
 
