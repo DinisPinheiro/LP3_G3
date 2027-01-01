@@ -61,6 +61,8 @@ public class Reserva {
     private CartaoMagnetico cartao;
     private LocalDateTime dataCheckIn;
     private LocalDateTime dataCheckOut;
+    /** S10: só o ticket ID fica guardado; o resto vem da API. {@code null} sem estacionamento. */
+    private java.util.UUID ticketEstacionamento;
     private final List<ConsumoServico> consumos = new ArrayList<>();
     private final List<ProdutoReserva> produtos = new ArrayList<>();
 
@@ -752,6 +754,16 @@ public class Reserva {
             }
         }
         return null;
+    }
+
+    /** @return o ticket de estacionamento, ou {@code null} se a reserva não o tem */
+    public java.util.UUID getTicketEstacionamento() {
+        return ticketEstacionamento;
+    }
+
+    /** @param ticket ticket ID devolvido pela API, ou {@code null} */
+    public void setTicketEstacionamento(java.util.UUID ticket) {
+        this.ticketEstacionamento = ticket;
     }
 
     public int getId() {

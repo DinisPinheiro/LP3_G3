@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.API.ParkingApi;
 import com.hotel4you.hotel4you.DAO.ReservaDAO;
 import com.hotel4you.hotel4you.DAO.ServicoDAO;
 import com.hotel4you.hotel4you.DAO.StockDAO;
@@ -8,9 +9,13 @@ import com.hotel4you.hotel4you.Model.ConsumoServico;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.Perfil;
+import com.hotel4you.hotel4you.Model.estacionamento.Ticket;
+import com.hotel4you.hotel4you.Model.estacionamento.TicketComQr;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Permite consultar e editar os serviços e as datas de uma reserva.
@@ -30,6 +35,7 @@ public class EdicaoReservaController {
     /** Stock do hotel, para alterar os produtos da reserva (S6-05); pode ser {@code null}. */
     private final StockDAO stockDAO;
     private final Sessao sessao;
+    private final ParkingApi parking;
 
     public EdicaoReservaController(ReservaDAO reservaDAO, ServicoDAO servicoDAO, Sessao sessao) {
         this(reservaDAO, servicoDAO, null, sessao);
@@ -42,10 +48,48 @@ public class EdicaoReservaController {
      * @param sessao     sessão com o utilizador autenticado
      */
     public EdicaoReservaController(ReservaDAO reservaDAO, ServicoDAO servicoDAO, StockDAO stockDAO, Sessao sessao) {
+        this(reservaDAO, servicoDAO, stockDAO, sessao, null);
+    }
+
+    /**
+     * @param reservaDAO onde as reservas estão guardadas
+     * @param servicoDAO onde os serviços estão guardados
+     * @param stockDAO   stock do hotel
+     * @param sessao     sessão com o utilizador autenticado
+     * @param parking    API de estacionamento (S10-10); pode ser {@code null}
+     */
+    public EdicaoReservaController(ReservaDAO reservaDAO, ServicoDAO servicoDAO, StockDAO stockDAO, Sessao sessao,
+                                   ParkingApi parking) {
+        this.parking = parking;
         this.reservaDAO = reservaDAO;
         this.servicoDAO = servicoDAO;
         this.stockDAO = stockDAO;
         this.sessao = sessao;
+    }
+
+    /**
+     * S10-10: lê da API o ticket da reserva. O QR vem de {@code GET ticket/{id}} e a matrícula só existe
+     * na lista {@code GET ticket}. Sem ticket não há pedidos à API.
+     *
+     * @param reserva reserva consultada
+     * @return o ticket com o código QR, ou vazio se a reserva não tem estacionamento
+     * @throws com.hotel4you.hotel4you.API.ParkingApiException se a API falhar
+     */
+    public Optional<TicketComQr> consultarEstacionamento(Reserva reserva) {
+        verificarPermissao();
+        UUID id = reserva.getTicketEstacionamento();
+        if (id == null || parking == null) {
+            return Optional.empty();
+        }
+        TicketComQr detalhe = parking.consultarTicket(id);
+        String matricula = parking.listarTickets().stream()
+                .filter(t -> id.equals(t.id()))
+                .map(Ticket::matricula)
+                .findFirst()
+                .orElse(null);
+        Ticket t = detalhe.ticket();
+        return Optional.of(new TicketComQr(new Ticket(id, t.clienteId(), matricula, t.inicio(), t.fim(),
+                t.lugar(), t.ativo()), detalhe.qr()));
     }
 
     /**
