@@ -48,7 +48,7 @@ public class ReservaDAOSQL implements ReservaDAO {
      * As colunas do cartão têm outro nome porque o quarto também tem {@code Numero} e {@code Ativo}.
      */
     private static final String SELECT = "SELECT r.IdReserva, r.IdCliente, r.IdQuarto, r.DataEntrada, r.DataSaida, "
-            + "r.Estado, r.DataCheckIn, r.DataCheckOut, r.IdCartao, r.PrecoBaseNoite, r.ValorVistaNoite, "
+            + "r.Estado, r.DataCheckIn, r.DataCheckOut, r.IdCartao, r.PrecoBaseNoite, r.ValorVistaNoite, r.TicketEstacionamento, "
             + "c.Nome, c.Nif, c.Contacto, "
             + "q.Numero, q.Piso, q.Local, q.Tipo, q.PrecoBase, q.Vista, q.Ativo, q.PrecoPersonalizado, "
             + "q.EquipamentosPersonalizados, sv.Valor AS SuplementoVista, "
@@ -610,7 +610,8 @@ public class ReservaDAOSQL implements ReservaDAO {
                     linhas.add(new Linha(id, cliente, quarto, cartao, rs.getDate("DataEntrada").toLocalDate(),
                             rs.getDate("DataSaida").toLocalDate(), EstadoReserva.valueOf(rs.getString("Estado")),
                             SqlUtil.lerDataHora(rs, "DataCheckIn"), SqlUtil.lerDataHora(rs, "DataCheckOut"),
-                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite")));
+                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite"),
+                            rs.getString("TicketEstacionamento")));
                 }
             }
             carregarServicos(conn, servicos);
@@ -623,9 +624,13 @@ public class ReservaDAOSQL implements ReservaDAO {
                 // Reserva guardada antes de existirem as colunas de preço: usa os preços atuais do quarto.
                 BigDecimal precoBase = l.precoBase() != null ? l.precoBase() : l.quarto().getPrecoBase();
                 BigDecimal valorVista = l.valorVista() != null ? l.valorVista() : l.quarto().getSuplementoVista();
-                reservas.add(new Reserva(l.id(), l.cliente(), l.quarto(), l.entrada(), l.saida(), precoBase,
+                Reserva reserva = new Reserva(l.id(), l.cliente(), l.quarto(), l.entrada(), l.saida(), precoBase,
                         valorVista, l.estado(), l.cartao(), l.checkIn(), l.checkOut(), servicos.get(l.id()),
-                        produtos.get(l.id())));
+                        produtos.get(l.id()));
+                if (l.ticket() != null) {
+                    reserva.setTicketEstacionamento(java.util.UUID.fromString(l.ticket()));
+                }
+                reservas.add(reserva);
             }
             return reservas;
         } catch (SQLException e) {
@@ -688,7 +693,7 @@ public class ReservaDAOSQL implements ReservaDAO {
     /** Uma reserva lida, à espera dos serviços e dos produtos (lidos a seguir, para todas de uma vez). */
     private record Linha(int id, Cliente cliente, Quarto quarto, CartaoMagnetico cartao, LocalDate entrada,
                          LocalDate saida, EstadoReserva estado, LocalDateTime checkIn, LocalDateTime checkOut,
-                         BigDecimal precoBase, BigDecimal valorVista) {
+                         BigDecimal precoBase, BigDecimal valorVista, String ticket) {
     }
 
     @Override
