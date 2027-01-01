@@ -2,6 +2,7 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.*?>
 
 <VBox xmlns="http://javafx.com/javafx"
@@ -119,6 +120,12 @@
 
             </HBox>
 
+        </VBox>
+
+        <VBox fx:id="painelEstacionamento" spacing="8" prefWidth="210" visible="false" managed="false">
+            <Label text="Estacionamento" style="-fx-font-weight: bold;"/>
+            <Label fx:id="labelTicket" wrapText="true"/>
+            <ImageView fx:id="imagemQr" fitWidth="150" fitHeight="150" preserveRatio="true"/>
         </VBox>
 
     </HBox>

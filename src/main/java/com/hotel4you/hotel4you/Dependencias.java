@@ -183,7 +183,9 @@ final class Dependencias {
 
     private EdicaoReservaController edicaoReservaController() {
         return unico(EdicaoReservaController.class,
-                () -> new EdicaoReservaController(reservaDAO(), servicoDAO(), stockDAO(), sessao));
+                () -> new EdicaoReservaController(reservaDAO(), servicoDAO(), stockDAO(), sessao,
+                        new com.hotel4you.hotel4you.API.ParkingApiHttp(
+                                com.hotel4you.hotel4you.API.ConfiguracaoParking::carregar)));
     }
 
     private CheckInCheckOutController checkInCheckOutController() {
