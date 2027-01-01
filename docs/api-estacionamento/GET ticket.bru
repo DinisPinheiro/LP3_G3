@@ -1,0 +1,16 @@
+meta {
+  name: GET ticket
+  type: http
+  seq: 2
+}
+
+get {
+  url: https://services.inapa.com/parking4hotel/api/ticket/
+  body: none
+  auth: basic
+}
+
+auth:basic {
+  username: {{api_user}}
+  password: {{api_password}}
+}
