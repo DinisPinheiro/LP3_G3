@@ -103,17 +103,6 @@ public class UtilizadorDAOSQL implements UtilizadorDAO {
                 ps -> ps.setString(1, username.trim()));
     }
 
-    @Override
-    public Optional<Utilizador> procurarAtivoPorCodigoFornecedor(String codigo) {
-        if (codigo == null) {
-            return Optional.empty();
-        }
-        String sql = "SELECT u.IdUtilizador, u.Username, u.PasswordHash, u.Nome, u.Perfil, u.Ativo "
-                + "FROM dbo.Utilizador u JOIN dbo.Fornecedor f ON f.IdUtilizador = u.IdUtilizador "
-                + "WHERE f.Nif = ? AND u.Ativo = 1";
-        return procurarUm(sql, ps -> ps.setString(1, codigo.trim()));
-    }
-
     /**
      * {@inheritDoc}
      * <p>

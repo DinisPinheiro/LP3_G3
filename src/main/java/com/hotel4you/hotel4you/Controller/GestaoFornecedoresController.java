@@ -99,37 +99,6 @@ public class GestaoFornecedoresController {
         }
     }
 
-    /**
-     * O gestor repõe a palavra-passe da conta de um fornecedor (S10-04). Só o hash é guardado.
-     *
-     * @param fornecedor fornecedor escolhido
-     * @param nova       palavra-passe nova
-     * @throws IllegalArgumentException se não houver fornecedor escolhido, não tiver conta ou a
-     *                                  palavra-passe for vazia
-     * @throws SecurityException        se quem chama não for um gestor ativo
-     * @throws AcessoDadosException     se não for possível guardar
-     */
-    public void reporPalavraPasse(Fornecedor fornecedor, String nova) {
-        exigirGestor();
-        if (fornecedor == null) {
-            throw new IllegalArgumentException("Selecione um fornecedor na lista.");
-        }
-        if (!fornecedor.temConta()) {
-            throw new IllegalArgumentException("Este fornecedor ainda não tem conta de login.");
-        }
-        if (!Utils.estaPreenchido(nova)) {
-            throw new IllegalArgumentException("Introduza a nova palavra-passe.");
-        }
-        try {
-            Utilizador conta = utilizadorDAO.procurarPorId(fornecedor.getIdUtilizador())
-                    .orElseThrow(() -> new IllegalArgumentException("A conta deste fornecedor já não existe."));
-            conta.alterarPassword(nova);
-            utilizadorDAO.atualizar(conta);
-        } catch (DAOException e) {
-            throw new AcessoDadosException(e.getMessage(), e);
-        }
-    }
-
     private Fornecedor guardarLigadoA(Utilizador conta, Optional<Fornecedor> existente, String identificador,
                                       String nome, String morada, String codigoPostal, String cidade) {
         if (existente.isPresent()) {

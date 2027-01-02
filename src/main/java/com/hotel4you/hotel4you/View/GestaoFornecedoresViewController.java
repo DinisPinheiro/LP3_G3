@@ -42,8 +42,6 @@ public class GestaoFornecedoresViewController {
     @FXML
     private PasswordField campoPassword;
     @FXML
-    private PasswordField campoNovaPassword;
-    @FXML
     private Label labelMensagem;
     @FXML
     private TableView<Fornecedor> tabelaFornecedores;
@@ -99,23 +97,6 @@ public class GestaoFornecedoresViewController {
                     atualizarLista();
                     mostrar("Fornecedor '" + criado.getNome() + "' criado. Já pode entrar com a sua conta.",
                             COR_SUCESSO);
-                },
-                erro -> mostrar(erro.getMessage(), COR_ERRO));
-    }
-
-    /** Chamado pelo botão "Repor palavra-passe" (S10-04). */
-    @FXML
-    private void onReporPalavraPasse() {
-        Fornecedor escolhido = tabelaFornecedores.getSelectionModel().getSelectedItem();
-        String nova = campoNovaPassword.getText();
-        SegundoPlano.gravar(labelMensagem, "Repor palavra-passe",
-                () -> {
-                    controller.reporPalavraPasse(escolhido, nova);
-                    return escolhido;
-                },
-                fornecedor -> {
-                    campoNovaPassword.clear();
-                    mostrar("Palavra-passe de '" + fornecedor.getNome() + "' reposta.", COR_SUCESSO);
                 },
                 erro -> mostrar(erro.getMessage(), COR_ERRO));
     }
