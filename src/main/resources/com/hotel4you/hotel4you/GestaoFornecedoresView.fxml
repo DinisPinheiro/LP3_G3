@@ -55,9 +55,4 @@
             <TableColumn fx:id="colunaConta" text="Conta" minWidth="60"/>
         </columns>
     </TableView>
-
-    <HBox spacing="8">
-        <PasswordField fx:id="campoNovaPassword" promptText="Nova palavra-passe do fornecedor selecionado" HBox.hgrow="ALWAYS"/>
-        <Button text="Repor palavra-passe" onAction="#onReporPalavraPasse"/>
-    </HBox>
 </VBox>

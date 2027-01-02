@@ -39,7 +39,6 @@
             <TableColumn fx:id="colunaEncomenda" text="Encomenda" minWidth="80"/>
             <TableColumn fx:id="colunaEnviadoEm" text="Enviado em" minWidth="110"/>
             <TableColumn fx:id="colunaEstado" text="Estado" minWidth="80"/>
-            <TableColumn fx:id="colunaAviso" text="Aviso" minWidth="90"/>
             <TableColumn fx:id="colunaDecididoEm" text="Decidido em" minWidth="110"/>
         </columns>
     </TableView>

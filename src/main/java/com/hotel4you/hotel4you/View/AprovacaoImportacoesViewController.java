@@ -90,8 +90,6 @@ public class AprovacaoImportacoesViewController {
     @FXML
     private TableColumn<ImportacaoFornecedor, String> colunaEstado;
     @FXML
-    private TableColumn<ImportacaoFornecedor, String> colunaAviso;
-    @FXML
     private TableColumn<ImportacaoFornecedor, String> colunaDecididoEm;
     @FXML
     private Label labelCabecalho;
@@ -149,7 +147,6 @@ public class AprovacaoImportacoesViewController {
         colunaEncomenda.setCellValueFactory(c -> texto(c.getValue().getNumeroEncomenda()));
         colunaEnviadoEm.setCellValueFactory(c -> texto(c.getValue().getDataImportacao().format(FORMATO_DATA_HORA)));
         colunaEstado.setCellValueFactory(c -> texto(c.getValue().getEstado().getNome()));
-        colunaAviso.setCellValueFactory(c -> texto(c.getValue().temDataFutura() ? "Data futura" : ""));
         colunaDecididoEm.setCellValueFactory(c -> texto(c.getValue().getDataDecisao() == null
                 ? "" : c.getValue().getDataDecisao().format(FORMATO_DATA_HORA)));
         tabelaImportacoes.setPlaceholder(new Label("Não há ficheiros neste estado."));

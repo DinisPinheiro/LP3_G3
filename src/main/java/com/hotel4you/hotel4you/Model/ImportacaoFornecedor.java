@@ -235,14 +235,6 @@ public class ImportacaoFornecedor {
         return dataEncomenda;
     }
 
-    /**
-     * @return {@code true} se, no dia em que foi enviada, a encomenda tinha data futura (S10-05); o aviso
-     * mantém-se na lista mesmo depois de essa data passar
-     */
-    public boolean temDataFutura() {
-        return EncomendaFornecedor.dataFutura(dataEncomenda, dataImportacao.toLocalDate());
-    }
-
     public String getMoeda() {
         return moeda;
     }

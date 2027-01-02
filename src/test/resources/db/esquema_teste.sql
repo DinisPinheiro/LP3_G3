@@ -169,7 +169,7 @@ CREATE INDEX IX_ConsumoServico_Reserva ON dbo.ConsumoServico (IdReserva);
 CREATE TABLE dbo.Fornecedor (
                                 IdFornecedor  INT IDENTITY(1,1)  NOT NULL,
                                 Nome          VARCHAR(100)       NOT NULL,
-                                Nif           VARCHAR_IGNORECASE(20)NOT NULL,
+                                Nif           VARCHAR(20)        NOT NULL,
                                 Contacto      VARCHAR(100)       NOT NULL DEFAULT '',
                                 Morada        VARCHAR(200)       NOT NULL DEFAULT '',
                                 CodigoPostal  VARCHAR(20)        NOT NULL DEFAULT '',
