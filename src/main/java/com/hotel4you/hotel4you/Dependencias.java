@@ -122,7 +122,7 @@ final class Dependencias {
 
         // Fornecedores, XSD e aprovação das entregas
         if (tipo == ImportacaoFornecedorViewController.class) {
-            return new ImportacaoFornecedorViewController(importacaoFornecedorController());
+            return new ImportacaoFornecedorViewController(importacaoFornecedorController(), loginController());
         }
         if (tipo == AprovacaoImportacoesViewController.class) {
             return new AprovacaoImportacoesViewController(aprovacaoImportacoesController());

@@ -20,6 +20,9 @@
 
     <Label text="Enviar entrega (XML ou JSON)" style="-fx-font-size: 20px; -fx-font-weight: bold;"/>
     <Label fx:id="labelFornecedor" wrapText="true" style="-fx-text-fill: #555555;"/>
+    <HBox spacing="8">
+        <Button text="Alterar palavra-passe..." onAction="#onAlterarPalavraPasse"/>
+    </HBox>
 
     <HBox spacing="8">
         <Button fx:id="botaoEscolher" text="1. Escolher ficheiro XML ou JSON..." defaultButton="true" onAction="#onEscolherFicheiro"/>
@@ -72,6 +75,7 @@
             <TableColumn fx:id="colunaEncomenda" text="Encomenda" minWidth="90"/>
             <TableColumn fx:id="colunaEnviadoEm" text="Enviado em" minWidth="110"/>
             <TableColumn fx:id="colunaEstado" text="Estado" minWidth="80"/>
+            <TableColumn fx:id="colunaAviso" text="Aviso" minWidth="90"/>
         </columns>
     </TableView>
 </VBox>

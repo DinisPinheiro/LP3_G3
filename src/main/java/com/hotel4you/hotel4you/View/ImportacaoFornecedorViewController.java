@@ -1,6 +1,7 @@
 package com.hotel4you.hotel4you.View;
 
 import com.hotel4you.hotel4you.Controller.ImportacaoFornecedorController;
+import com.hotel4you.hotel4you.Controller.LoginController;
 import com.hotel4you.hotel4you.Model.Fornecedor;
 import com.hotel4you.hotel4you.Model.ImportacaoFornecedor;
 import com.hotel4you.hotel4you.Model.encomenda.EncomendaFornecedor;
@@ -15,11 +16,15 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
+import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
 import java.io.File;
@@ -50,6 +55,8 @@ public class ImportacaoFornecedorViewController {
     private static final DateTimeFormatter FORMATO_DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private final ImportacaoFornecedorController controller;
+
+    private final LoginController loginController;
 
     /** Ficheiro válido e do fornecedor, à espera de ser enviado; {@code null} se não houver. */
     private Path ficheiroValido;
@@ -117,12 +124,17 @@ public class ImportacaoFornecedorViewController {
     private TableColumn<ImportacaoFornecedor, String> colunaEnviadoEm;
     @FXML
     private TableColumn<ImportacaoFornecedor, String> colunaEstado;
+    @FXML
+    private TableColumn<ImportacaoFornecedor, String> colunaAviso;
 
     /**
-     * @param controller controller que valida e envia os ficheiros do fornecedor
+     * @param controller      controller que valida e envia os ficheiros do fornecedor
+     * @param loginController controller que altera a palavra-passe do fornecedor (S10-04)
      */
-    public ImportacaoFornecedorViewController(ImportacaoFornecedorController controller) {
+    public ImportacaoFornecedorViewController(ImportacaoFornecedorController controller,
+                                              LoginController loginController) {
         this.controller = controller;
+        this.loginController = loginController;
     }
 
     /** Chamado pelo JavaFX depois de os campos {@code @FXML} serem preenchidos. */
@@ -150,6 +162,7 @@ public class ImportacaoFornecedorViewController {
         colunaEncomenda.setCellValueFactory(c -> texto(c.getValue().getNumeroEncomenda()));
         colunaEnviadoEm.setCellValueFactory(c -> texto(c.getValue().getDataImportacao().format(FORMATO_DATA_HORA)));
         colunaEstado.setCellValueFactory(c -> texto(c.getValue().getEstado().getNome()));
+        colunaAviso.setCellValueFactory(c -> texto(c.getValue().temDataFutura() ? "Data futura" : ""));
         tabelaImportacoes.setPlaceholder(new Label("Ainda não enviou nenhum ficheiro."));
 
         mostrarFornecedor();
@@ -225,6 +238,38 @@ public class ImportacaoFornecedorViewController {
                 });
     }
 
+    /** Chamado pelo botão "Alterar palavra-passe..." (S10-04). */
+    @FXML
+    private void onAlterarPalavraPasse() {
+        PasswordField atual = campoPalavraPasse("Palavra-passe atual");
+        PasswordField nova = campoPalavraPasse("Nova palavra-passe");
+        PasswordField confirmacao = campoPalavraPasse("Repetir a nova palavra-passe");
+        Dialog<ButtonType> dialogo = new Dialog<>();
+        dialogo.setTitle("Alterar palavra-passe");
+        dialogo.getDialogPane().setContent(new VBox(8, atual, nova, confirmacao));
+        dialogo.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        if (dialogo.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
+        }
+        String textoAtual = atual.getText();
+        String textoNova = nova.getText();
+        String textoConfirmacao = confirmacao.getText();
+        SegundoPlano.gravar(labelMensagem, "Alterar palavra-passe",
+                () -> {
+                    loginController.alterarPalavraPasse(textoAtual, textoNova, textoConfirmacao);
+                    return true;
+                },
+                ok -> mostrar("Palavra-passe alterada.", COR_SUCESSO),
+                erro -> mostrar(erro.getMessage(), COR_ERRO));
+    }
+
+    private static PasswordField campoPalavraPasse(String texto) {
+        PasswordField campo = new PasswordField();
+        campo.setPromptText(texto);
+        campo.setPrefWidth(260);
+        return campo;
+    }
+
     private void validar(Path caminho) {
         limparResultado();
         ficheiroEscolhido = caminho;
@@ -292,12 +337,12 @@ public class ImportacaoFornecedorViewController {
         mostrarAvisos(encomenda.avisos());
     }
 
-    /** Diferenças entre o IVA e os totais do ficheiro e os calculados: só avisam, o envio pode continuar. */
+    /** Data futura ou diferenças de IVA e totais: só avisam, o envio pode continuar. */
     private void mostrarAvisos(List<String> avisos) {
         if (avisos.isEmpty()) {
             return;
         }
-        labelAvisos.setText("Aviso: o ficheiro tem valores que diferem dos calculados (o envio pode continuar):"
+        labelAvisos.setText("Aviso: confirme o ficheiro antes de enviar (o envio pode continuar):"
                 + System.lineSeparator() + String.join(System.lineSeparator(), avisos));
         labelAvisos.setVisible(true);
         labelAvisos.setManaged(true);

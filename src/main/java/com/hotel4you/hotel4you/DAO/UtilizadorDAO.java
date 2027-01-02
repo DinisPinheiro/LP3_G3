@@ -29,6 +29,16 @@ public interface UtilizadorDAO extends DAO<Utilizador> {
     Optional<Utilizador> procurarAtivoPorUsername(String username);
 
     /**
+     * Procura a conta ativa de um fornecedor pelo código do fornecedor (S10-04: o fornecedor entra com o
+     * seu código).
+     *
+     * @param codigo código do fornecedor (não distingue maiúsculas de minúsculas)
+     * @return a conta, se o fornecedor existir, tiver conta e esta estiver ativa
+     * @throws DAOException se não for possível ler
+     */
+    Optional<Utilizador> procurarAtivoPorCodigoFornecedor(String codigo);
+
+    /**
      * Lista os utilizadores, cada um com o seu cartão (S9-01: numa só consulta, com {@code JOIN}). Os
      * gestores partilham os cartões mestre 1 e 2; os outros funcionários têm o seu próprio cartão.
      *

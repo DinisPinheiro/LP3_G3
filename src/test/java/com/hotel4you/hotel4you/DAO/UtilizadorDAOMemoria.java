@@ -26,6 +26,24 @@ public class UtilizadorDAOMemoria implements UtilizadorDAO {
     /** Onde estão os cartões; {@code null} se o teste não usa cartões. */
     private final CartaoDAO cartaoDAO;
 
+    /** Onde estão os fornecedores; {@code null} se o teste não usa o login por código. */
+    private FornecedorDAO fornecedorDAO;
+
+    /** Liga os fornecedores, para o login por código (S10-04). */
+    public void ligarFornecedores(FornecedorDAO fornecedores) {
+        this.fornecedorDAO = fornecedores;
+    }
+
+    @Override
+    public Optional<Utilizador> procurarAtivoPorCodigoFornecedor(String codigo) {
+        if (fornecedorDAO == null) {
+            return Optional.empty();
+        }
+        return fornecedorDAO.procurarPorIdentificador(codigo)
+                .flatMap(f -> procurarPorId(f.getIdUtilizador()))
+                .filter(Utilizador::isAtivo);
+    }
+
     public UtilizadorDAOMemoria() {
         this(null);
     }

@@ -17,7 +17,7 @@
     </padding>
 
     <Label text="Hotel4You" style="-fx-font-size: 24px; -fx-font-weight: bold;"/>
-    <TextField fx:id="campoUsername" promptText="Utilizador"/>
+    <TextField fx:id="campoUsername" promptText="Utilizador ou código de fornecedor"/>
     <PasswordField fx:id="campoPassword" promptText="Palavra-chave" onAction="#onEntrar"/>
     <Label fx:id="labelErro" style="-fx-text-fill: #c0392b;" wrapText="true"/>
     <HBox spacing="8" alignment="CENTER">

@@ -3,6 +3,8 @@ package com.hotel4you.hotel4you.Model.encomenda;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -86,13 +88,28 @@ public record EncomendaFornecedor(String numero, LocalDate data, FornecedorEncom
     }
 
     /**
-     * Compara os valores que vêm no XML com os calculados pelo programa. Uma diferença não impede
-     * a entrada em stock (o programa guarda sempre os valores calculados), mas deve ser mostrada.
+     * Avisos do ficheiro, com a data de hoje em Lisboa. Ver {@link #avisos(LocalDate)}.
      *
-     * @return uma frase por cada diferença encontrada (vazia se o XML estiver certo)
+     * @return uma frase por cada aviso (vazia se o ficheiro estiver certo)
      */
     public List<String> avisos() {
+        return avisos(LocalDate.now(ZoneId.of("Europe/Lisbon")));
+    }
+
+    /**
+     * Avisa se a data da encomenda é futura (S10-05) e compara os valores que vêm no ficheiro com os
+     * calculados pelo programa. Nenhum aviso impede o envio nem a entrada em stock (o programa guarda
+     * sempre os valores calculados), mas deve ser mostrado.
+     *
+     * @param hoje data de referência
+     * @return uma frase por cada aviso (vazia se o ficheiro estiver certo)
+     */
+    public List<String> avisos(LocalDate hoje) {
         List<String> avisos = new ArrayList<>();
+        if (dataFutura(data, hoje)) {
+            avisos.add("Encomenda com data futura (" + data.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    + "): pode ser um erro do ficheiro.");
+        }
         for (LinhaEncomenda linha : linhas) {
             String prefixo = "Linha " + linha.numero() + ": ";
             if (!linha.subtotalCalculavel()) {
@@ -112,6 +129,15 @@ public record EncomendaFornecedor(String numero, LocalDate data, FornecedorEncom
             comparar(avisos, "Encomenda: total com taxas", resumoXml.totalComTaxas(), calculados.totalComTaxas());
         }
         return avisos;
+    }
+
+    /**
+     * @param data       data da encomenda (pode ser {@code null}, nas importações antigas)
+     * @param referencia dia com que se compara
+     * @return {@code true} se a data da encomenda for posterior à de referência
+     */
+    public static boolean dataFutura(LocalDate data, LocalDate referencia) {
+        return data != null && data.isAfter(referencia);
     }
 
     private static void limitar(String texto, int maximo, String descricao) {
