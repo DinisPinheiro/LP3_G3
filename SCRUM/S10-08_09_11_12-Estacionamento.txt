@@ -1,0 +1,54 @@
+S10-08, S10-09, S10-11 e S10-12 - ESTACIONAMENTO NAS RESERVAS
+Leonardo Costa - Sprint 10
+
+1. O QUE FOI FEITO
+- S10-08: ao criar uma reserva veem-se os 10 lugares, com o estado e o valor por noite.
+- S10-09: a reserva pode ficar com um lugar. Cria-se o ticket na API e mostra-se o código QR.
+- S10-11: o ticket acompanha a reserva ao apagar, ao cancelar e no check-out.
+- S10-12: ecrã novo com todos os tickets (filtro por estado) e a ocupação dos lugares.
+
+2. COMO FUNCIONA
+
+S10-08 - Disponibilidade (Model/estacionamento/Estacionamento.java)
+- O ticket começa às 14:00 do dia de entrada e acaba às 12:00 do dia de saída. Por isso um carro pode
+  sair e outro entrar no mesmo lugar no mesmo dia.
+- Um lugar está ocupado se tiver um ticket ativo cujas datas se sobrepõem às da reserva.
+- Se a reserva começar hoje, conta também a ocupação atual que vem do GET park.
+- Os tickets inativos não contam.
+
+S10-09 - Criar a reserva (GestaoReservasController.criarReserva)
+1) Valida a reserva. 2) Confirma que o lugar continua livre. 3) Cria o ticket na API (POST).
+4) Guarda a reserva com o ticket ID. 5) Mostra o código QR.
+- API falhou ou não devolveu o ticket ID: a reserva é criada sem lugar e aparece um aviso.
+- A gravação da reserva falhou: o ticket é eliminado na API.
+- O lugar foi ocupado entretanto: nada é criado e pede-se outro lugar.
+- Na base de dados só fica o ticket ID. O valor do lugar não é guardado: está incluído no total.
+
+S10-11 - Ciclo da reserva (Controller/CicloTicket.java)
+- A API não deixa voltar atrás: um ticket inutilizado não se reativa (o PUT responde bem, mas não muda nada).
+- Por isso a ordem é: gravar na transação, chamar a API (PUT ou DELETE) e só depois fazer o commit.
+- Se a gravação falhar, a API não chega a ser chamada.
+- Se a API falhar, a reserva fica como estava e a mensagem aparece no ecrã.
+- Sem ticket não há pedidos à API.
+- A API não elimina tickets já inutilizados. Numa reserva cancelada, apaga-se só a reserva.
+
+S10-12 - Consulta (menu Estacionamento > Consultar tickets e lugares)
+- Acesso: gestor, rececionista e funcionário. A permissão é verificada no controller.
+- O nome do cliente vem da nossa base de dados. Se o cliente não existir, aparece o ID do ticket.
+
+3. ANTES DE TESTAR
+- Base de dados: correr DATABASE/EsquemaDB_S10_estacionamento.sql (se ainda não foi corrido).
+- API: criar parking.properties na raiz do projeto com parking.url, parking.user e parking.password.
+  Este ficheiro está no .gitignore e não deve ir para o git.
+
+4. TESTES
+- EstacionamentoTest: datas sobrepostas, não sobrepostas, tickets inativos, valor, filtro e matrícula.
+- ReservaComEstacionamentoTest: total com estacionamento, falha da API, ticket ID em falta, gravação falhada.
+- TicketNoCicloPersistenciaTest: apagar, cancelar e check-out, com a API a responder e a falhar.
+- EstacionamentoControllerTest: filtro por estado e permissões.
+- ReservaEstacionamentoDAOSQLTest: ticket e total na base de dados e rollback.
+A API é simulada (ParkingApiSimulada). Os testes nunca chamam a API real.
+
+5. LIMITAÇÕES
+- Mudar as datas de uma reserva com estacionamento não muda o ticket nem o valor do lugar.
+- Se a API criar o ticket mas a resposta não chegar (timeout), o ticket pode ficar na API sem reserva.
