@@ -8,6 +8,7 @@
 <?import javafx.scene.control.ListView?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextField?>
+<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
@@ -83,10 +84,24 @@
         <ListView fx:id="listaExtras" prefHeight="90"/>
         <Button text="Remover linha selecionada" onAction="#onRemoverExtra"/>
 
+        <Label text="5. Estacionamento (opcional)" style="-fx-font-weight: bold;"/>
+        <HBox spacing="8" alignment="CENTER_LEFT">
+            <Button text="Ver lugares" onAction="#onVerLugares"/>
+            <Button text="Sem estacionamento" onAction="#onSemEstacionamento"/>
+            <Label text="Matrícula da viatura"/>
+            <TextField fx:id="campoMatricula" promptText="AA-00-AA" prefWidth="130"/>
+        </HBox>
+        <ListView fx:id="listaLugares" prefHeight="130"/>
+        <Label fx:id="labelEstacionamento" wrapText="true"/>
+
         <Label fx:id="labelValor" style="-fx-font-weight: bold;" wrapText="true"/>
 
         <Button text="Criar reserva" defaultButton="true" onAction="#onCriar"/>
         <Label fx:id="labelMensagem" wrapText="true"/>
+        <VBox fx:id="painelQr" spacing="4" visible="false" managed="false">
+            <Label text="Código QR do estacionamento" style="-fx-font-weight: bold;"/>
+            <ImageView fx:id="imagemQr" fitWidth="150" fitHeight="150" preserveRatio="true"/>
+        </VBox>
 
         <Button text="Voltar ao menu" onAction="#onVoltar"/>
     </VBox>

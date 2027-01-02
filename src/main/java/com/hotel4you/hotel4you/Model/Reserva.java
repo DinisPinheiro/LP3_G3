@@ -63,6 +63,8 @@ public class Reserva {
     private LocalDateTime dataCheckOut;
     /** S10: só o ticket ID fica guardado; o resto vem da API. {@code null} sem estacionamento. */
     private java.util.UUID ticketEstacionamento;
+    /** S10-09: valor cobrado pelo estacionamento. Não tem coluna própria: só conta no total guardado. */
+    private BigDecimal valorEstacionamento = BigDecimal.ZERO;
     private final List<ConsumoServico> consumos = new ArrayList<>();
     private final List<ProdutoReserva> produtos = new ArrayList<>();
 
@@ -619,7 +621,7 @@ public class Reserva {
 
     /**
      * Total a pagar: noites × (preço base + vista) + serviços e extras, com os preços guardados
-     * na reserva. Uma reserva cancelada não tem custo.
+     * na reserva, mais o estacionamento (S10-09). Uma reserva cancelada não tem custo.
      *
      * @return total da reserva
      */
@@ -627,7 +629,7 @@ public class Reserva {
         if (estado == EstadoReserva.CANCELADA) {
             return BigDecimal.ZERO;
         }
-        return calcularTotal(getPrecoNoite(), getNoites(), consumos);
+        return calcularTotal(getPrecoNoite(), getNoites(), consumos).add(valorEstacionamento);
     }
 
     /**
@@ -764,6 +766,34 @@ public class Reserva {
     /** @param ticket ticket ID devolvido pela API, ou {@code null} */
     public void setTicketEstacionamento(java.util.UUID ticket) {
         this.ticketEstacionamento = ticket;
+    }
+
+    /**
+     * S10-09: associa à reserva o ticket criado na API. O valor soma ao total da reserva.
+     *
+     * @param ticket ticket ID devolvido pela API
+     * @param valor  valor por noite do lugar vezes as noites
+     */
+    public void atribuirEstacionamento(java.util.UUID ticket, BigDecimal valor) {
+        this.ticketEstacionamento = Objects.requireNonNull(ticket, "O ticket ID é obrigatório.");
+        this.valorEstacionamento = validarPreco(valor, "O valor do estacionamento");
+    }
+
+    /**
+     * S10-09: repõe o estacionamento de uma reserva lida da base de dados. Como o valor do lugar não é
+     * guardado, o valor cobrado é a parte do total guardado que não vem do quarto nem dos serviços.
+     *
+     * @param ticket        ticket ID guardado
+     * @param totalGuardado valor total guardado na reserva
+     */
+    public void recuperarEstacionamento(java.util.UUID ticket, BigDecimal totalGuardado) {
+        BigDecimal semEstacionamento = calcularTotal(getPrecoNoite(), getNoites(), consumos);
+        atribuirEstacionamento(ticket, totalGuardado.subtract(semEstacionamento).max(BigDecimal.ZERO));
+    }
+
+    /** @return valor cobrado pelo estacionamento (0 sem estacionamento) */
+    public BigDecimal getValorEstacionamento() {
+        return valorEstacionamento;
     }
 
     public int getId() {

@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Controller;
 
+import com.hotel4you.hotel4you.API.ParkingApi;
 import com.hotel4you.hotel4you.DAO.CartaoDAO;
 import com.hotel4you.hotel4you.DAO.DAOException;
 import com.hotel4you.hotel4you.DAO.ReservaDAO;
@@ -44,6 +45,8 @@ public class CheckInCheckOutController {
     /** Stock do hotel; {@code null} para fazer check-in e check-out sem mexer no stock. */
     private final StockDAO stockDAO;
     private final Sessao sessao;
+    /** Inutiliza o ticket de estacionamento no check-out (S10-11). */
+    private final CicloTicket cicloTicket;
 
     /**
      * @param reservaDAO onde as reservas estão guardadas
@@ -61,10 +64,23 @@ public class CheckInCheckOutController {
      * @param sessao     sessão com o utilizador autenticado
      */
     public CheckInCheckOutController(ReservaDAO reservaDAO, CartaoDAO cartaoDAO, StockDAO stockDAO, Sessao sessao) {
+        this(reservaDAO, cartaoDAO, stockDAO, sessao, null);
+    }
+
+    /**
+     * @param reservaDAO onde as reservas estão guardadas
+     * @param cartaoDAO  onde os cartões magnéticos são guardados
+     * @param stockDAO   stock do hotel
+     * @param sessao     sessão com o utilizador autenticado
+     * @param parking    API de estacionamento (S10-11); só é usada em reservas com ticket
+     */
+    public CheckInCheckOutController(ReservaDAO reservaDAO, CartaoDAO cartaoDAO, StockDAO stockDAO, Sessao sessao,
+                                     ParkingApi parking) {
         this.reservaDAO = Objects.requireNonNull(reservaDAO);
         this.cartaoDAO = Objects.requireNonNull(cartaoDAO);
         this.stockDAO = stockDAO;
         this.sessao = Objects.requireNonNull(sessao);
+        this.cicloTicket = new CicloTicket(parking);
     }
 
     /**
@@ -103,7 +119,8 @@ public class CheckInCheckOutController {
     }
 
     /**
-     * Faz o check-out de uma reserva: regista a saída, desativa o cartão e liberta o quarto.
+     * Faz o check-out de uma reserva: regista a saída, desativa o cartão e liberta o quarto. Se a reserva
+     * tiver estacionamento, o ticket é inutilizado (S10-11); se a API falhar, o check-out não é feito.
      *
      * @param idReserva identificador da reserva
      * @return a reserva já com o estado {@code CHECK_OUT}
@@ -115,6 +132,7 @@ public class CheckInCheckOutController {
         exigirRececao();
         Reserva reserva = procurarReserva(idReserva);
         validarEstadoParaCheckOut(reserva);
+        Runnable inutilizarTicket = cicloTicket.inutilizar(reserva);
 
         List<MovimentoStock> consumos = List.of();
         if (stockDAO == null) {
@@ -125,7 +143,7 @@ public class CheckInCheckOutController {
             consumos = reserva.fazerCheckOutComDevolucoes(LocalDateTime.now(), stockDAO.listarArtigos(), utilizadorAtual());
         }
         // Cartão desativado, reserva e consumos descontados do stock: ou fica tudo gravado ou nada (S9-04).
-        reservaDAO.registarCheckOut(reserva, consumos, cartaoDAO, stockDAO);
+        reservaDAO.registarCheckOut(reserva, consumos, cartaoDAO, stockDAO, inutilizarTicket);
         return reserva;
     }
 
