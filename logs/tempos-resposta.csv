@@ -45,3 +45,8 @@ data_hora;rede;operacao;resultado;total_ms;ligacao_ms;consulta_ms;ligacoes_novas
 2026-12-13 19:20:12;não indicada;Configuração de quartos;ok;2971
 2026-12-13 19:20:13;não indicada;Stock do hotel;ok;837
 2026-12-13 19:20:13;não indicada;Página de clientes;ok;441
+2026-12-27 19:53:27;não indicada;Verificar ligação à base de dados;ok;675
+2026-12-27 19:54:05;não indicada;Login;ok;447
+2026-12-27 19:54:12;não indicada;Login;ok;274
+2026-12-27 19:54:19;não indicada;Login;ok;155
+2026-12-27 19:55:09;não indicada;Lista de fornecedores;ok;141
