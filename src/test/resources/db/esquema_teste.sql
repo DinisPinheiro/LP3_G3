@@ -115,6 +115,7 @@ CREATE TABLE dbo.Reserva (
                              IdCartao        INT                NULL,
                              PrecoBaseNoite  DECIMAL(10,2)      NULL,
                              ValorVistaNoite DECIMAL(10,2)      NULL,
+                             TicketEstacionamento UUID        NULL,
                              CONSTRAINT PK_Reserva          PRIMARY KEY (IdReserva),
                              CONSTRAINT FK_Reserva_Cliente  FOREIGN KEY (IdCliente) REFERENCES dbo.Cliente (IdCliente),
                              CONSTRAINT FK_Reserva_Quarto   FOREIGN KEY (IdQuarto)  REFERENCES dbo.Quarto (IdQuarto),

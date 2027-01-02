@@ -1,0 +1,16 @@
+meta {
+  name: DELETE ticket id
+  type: http
+  seq: 6
+}
+
+delete {
+  url: https://services.inapa.com/parking4hotel/api/ticket/{{ticket_id}}
+  body: none
+  auth: basic
+}
+
+auth:basic {
+  username: {{api_user}}
+  password: {{api_password}}
+}

@@ -11,6 +11,9 @@ import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.Servico;
 import com.hotel4you.hotel4you.Model.enums.EstadoReserva;
 import com.hotel4you.hotel4you.Model.enums.TipoQuarto;
+import com.hotel4you.hotel4you.Model.estacionamento.Lugar;
+import com.hotel4you.hotel4you.Model.estacionamento.LugarDisponivel;
+import com.hotel4you.hotel4you.Model.estacionamento.PedidoEstacionamento;
 import com.hotel4you.hotel4you.Utils.Navegador;
 import com.hotel4you.hotel4you.Utils.SegundoPlano;
 import com.hotel4you.hotel4you.Utils.Utils;
@@ -23,8 +26,12 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -41,6 +48,9 @@ import java.util.Optional;
  * serviços, extras e produtos com a quantidade (opcional, S5-06) e criar a reserva. Só lê os campos
  * e mostra mensagens; as regras (disponibilidade, datas, stock, permissões) estão no
  * {@link GestaoReservasController} e o valor total é calculado pelo model.
+ * <p>
+ * S10-08 e S10-09: no passo 5, opcional, escolhe-se um lugar de estacionamento e escreve-se a matrícula. Depois
+ * de a reserva ser criada mostra-se o código QR do ticket.
  * <p>
  * S7-05: as consultas e a criação da reserva correm em segundo plano, para o ecrã não bloquear numa
  * rede lenta.
@@ -97,6 +107,16 @@ public class GestaoReservasViewController {
     @FXML
     private ListView<String> listaExtras;
     @FXML
+    private ListView<LugarDisponivel> listaLugares;
+    @FXML
+    private TextField campoMatricula;
+    @FXML
+    private Label labelEstacionamento;
+    @FXML
+    private VBox painelQr;
+    @FXML
+    private ImageView imagemQr;
+    @FXML
     private Label labelValor;
     @FXML
     private Label labelMensagem;
@@ -140,8 +160,18 @@ public class GestaoReservasViewController {
                 setText(vazio || quarto == null ? null : descrever(quarto));
             }
         });
-        SeletorData.configurar(campoEntrada, 0, this::limparQuartos);  // entrada: a partir de hoje
-        SeletorData.configurar(campoSaida, 1, this::limparQuartos);    // saída: a partir de amanhã
+        listaLugares.setCellFactory(lista -> new ListCell<LugarDisponivel>() {
+            @Override
+            protected void updateItem(LugarDisponivel lugar, boolean vazio) {
+                super.updateItem(lugar, vazio);
+                setText(vazio || lugar == null ? null : descrever(lugar));
+                setDisable(!vazio && lugar != null && !lugar.livre());   // os ocupados veem-se, mas não se escolhem
+            }
+        });
+        listaLugares.getSelectionModel().selectedItemProperty()
+                .addListener((observavel, antigo, novo) -> atualizarValor());
+        SeletorData.configurar(campoEntrada, 0, this::aoMudarDatas);  // entrada: a partir de hoje
+        SeletorData.configurar(campoSaida, 1, this::aoMudarDatas);    // saída: a partir de amanhã
         paginador = new PaginadorClientes(clientesController, listaClientes, botaoAnterior, labelPagina,
                 botaoSeguinte, CLIENTES_POR_PAGINA, mensagem -> mostrar(mensagem, COR_ERRO));
         campoPesquisaCliente.textProperty().addListener((observavel, antigo, novo) -> paginador.pesquisar(novo));
@@ -178,6 +208,37 @@ public class GestaoReservasViewController {
                         : "Não foi possível consultar os quartos: " + erro.getMessage(), COR_ERRO));
     }
 
+    /** Chamado pelo botão "Ver lugares": mostra todos os lugares com o estado no período da reserva. */
+    @FXML
+    private void onVerLugares() {
+        Optional<LocalDate> entrada = SeletorData.ler(campoEntrada);
+        Optional<LocalDate> saida = SeletorData.ler(campoSaida);
+        if (entrada.isEmpty() || saida.isEmpty()) {
+            mostrarEstacionamento(MENSAGEM_DATAS, COR_ERRO);
+            return;
+        }
+        mostrarEstacionamento("A consultar os lugares...", COR_NEUTRA);
+        SegundoPlano.executar("Lugares de estacionamento",
+                () -> controller.consultarLugares(entrada.get(), saida.get()),
+                lugares -> {
+                    // Entretanto as datas podem ter mudado: esses lugares já não servem.
+                    if (!entrada.equals(SeletorData.ler(campoEntrada)) || !saida.equals(SeletorData.ler(campoSaida))) {
+                        return;
+                    }
+                    listaLugares.setItems(FXCollections.observableArrayList(lugares));
+                    long livres = lugares.stream().filter(LugarDisponivel::livre).count();
+                    mostrarEstacionamento(livres + " lugar(es) livre(s) de " + lugares.size()
+                            + ". Escolha um e indique a matrícula.", COR_NEUTRA);
+                },
+                erro -> mostrarEstacionamento(erro.getMessage(), COR_ERRO));
+    }
+
+    /** Chamado pelo botão "Sem estacionamento": a reserva fica sem lugar. */
+    @FXML
+    private void onSemEstacionamento() {
+        limparLugares();
+    }
+
     /** Chamado pelo botão "Criar reserva". */
     @FXML
     private void onCriar() {
@@ -197,18 +258,40 @@ public class GestaoReservasViewController {
             mostrar("Escolha um quarto disponível. Use primeiro \"Ver quartos disponíveis\".", COR_ERRO);
             return;
         }
+        PedidoEstacionamento estacionamento = null;
+        Lugar lugar = lugarEscolhido();
+        if (lugar != null) {
+            try {
+                estacionamento = new PedidoEstacionamento(lugar.codigo(), campoMatricula.getText());
+            } catch (IllegalArgumentException e) {
+                mostrar(e.getMessage(), COR_ERRO);
+                return;
+            }
+        } else if (Utils.estaPreenchido(campoMatricula.getText())) {
+            mostrar("Indicou uma matrícula, mas não escolheu o lugar. Escolha um lugar ou use "
+                    + "\"Sem estacionamento\".", COR_ERRO);
+            return;
+        }
+        PedidoEstacionamento pedido = estacionamento;
+        mostrarQr(null);
         // Cópias das listas: a gravação corre noutra thread.
         List<ConsumoServico> servicos = List.copyOf(servicosEscolhidos);
         List<ProdutoReserva> produtos = List.copyOf(produtosEscolhidos);
         mostrar("A criar a reserva...", COR_NEUTRA);
         SegundoPlano.gravar(labelMensagem, "Criar reserva",
-                () -> controller.criarReserva(cliente, quarto, entrada.get(), saida.get(), servicos, produtos),
-                reserva -> {
+                () -> controller.criarReserva(cliente, quarto, entrada.get(), saida.get(), servicos, produtos, pedido),
+                criada -> {
+                    Reserva reserva = criada.reserva();
                     mostrar("Reserva n.º " + reserva.getId() + " criada: " + cliente.getNome() + ", " + quarto + ", de "
                             + entrada.get().format(FORMATO_DATA) + " a " + saida.get().format(FORMATO_DATA)
                             + ". Total estimado: " + Utils.formatarPreco(reserva.calcularTotal())
-                            + ". Estado: " + descreverEstado(reserva.getEstado()) + ".", COR_SUCESSO);
+                            + ". Estado: " + descreverEstado(reserva.getEstado()) + "."
+                            + (pedido != null && criada.aviso() == null ? " Lugar de estacionamento: " + pedido.lugar() + "." : "")
+                            + (criada.aviso() == null ? "" : "\nAtenção: " + criada.aviso()),
+                            criada.aviso() == null ? COR_SUCESSO : COR_ERRO);
+                    mostrarQr(criada.qr());
                     limparQuartos();
+                    limparLugares();
                     limparExtras();
                     carregarExtrasDisponiveis();   // o stock disponível dos produtos usados já baixou
                 },
@@ -227,6 +310,8 @@ public class GestaoReservasViewController {
         paginador.pesquisar("");
         limparQuartos();
         limparExtras();
+        limparLugares();
+        mostrarQr(null);
         mostrar("", COR_NEUTRA);
     }
 
@@ -310,6 +395,38 @@ public class GestaoReservasViewController {
         Navegador.mudarPara("MenuPrincipalView.fxml", "Hotel4You");
     }
 
+    /** Com outras datas, os quartos e os lugares mostrados deixam de servir. */
+    private void aoMudarDatas() {
+        limparQuartos();
+        listaLugares.setItems(FXCollections.observableArrayList());
+        mostrarEstacionamento("", COR_NEUTRA);
+    }
+
+    private void limparLugares() {
+        listaLugares.setItems(FXCollections.observableArrayList());
+        campoMatricula.clear();
+        mostrarEstacionamento("", COR_NEUTRA);
+        atualizarValor();
+    }
+
+    /** @return o lugar livre escolhido, ou {@code null} sem estacionamento */
+    private Lugar lugarEscolhido() {
+        LugarDisponivel escolhido = listaLugares.getSelectionModel().getSelectedItem();
+        return escolhido == null || !escolhido.livre() ? null : escolhido.lugar();
+    }
+
+    private void mostrarEstacionamento(String texto, String estilo) {
+        labelEstacionamento.setText(texto);
+        labelEstacionamento.setStyle(estilo);
+    }
+
+    /** Mostra o código QR do ticket criado, ou esconde o painel se for {@code null}. */
+    private void mostrarQr(byte[] qr) {
+        imagemQr.setImage(qr == null ? null : new Image(new ByteArrayInputStream(qr)));
+        painelQr.setVisible(qr != null);
+        painelQr.setManaged(qr != null);
+    }
+
     private void limparQuartos() {
         listaQuartos.setItems(FXCollections.observableArrayList());
         labelValor.setText("");
@@ -388,9 +505,11 @@ public class GestaoReservasViewController {
             return;
         }
         try {
-            BigDecimal total = controller.estimarValor(quarto, entrada.get(), saida.get(), servicosEscolhidos);
+            Lugar lugar = lugarEscolhido();
+            BigDecimal total = controller.estimarValor(quarto, entrada.get(), saida.get(), servicosEscolhidos, lugar);
             long noites = ChronoUnit.DAYS.between(entrada.get(), saida.get());
-            String extras = servicosEscolhidos.isEmpty() ? "" : " + serviços e extras";
+            String extras = (servicosEscolhidos.isEmpty() ? "" : " + serviços e extras")
+                    + (lugar == null ? "" : " + estacionamento " + noites + " x " + Utils.formatarPreco(lugar.preco()));
             labelValor.setText("Valor total estimado: " + Utils.formatarPreco(total) + "  (" + noites
                     + " noite(s) x " + Utils.formatarPreco(quarto.precoNoite()) + extras + ")");
         } catch (IllegalArgumentException e) {
@@ -406,6 +525,12 @@ public class GestaoReservasViewController {
     private static String descrever(Quarto quarto) {
         return quarto + "  |  " + quarto.getVista().getNome() + "  |  "
                 + Utils.formatarPreco(quarto.precoNoite()) + " por noite";
+    }
+
+    private static String descrever(LugarDisponivel disponivel) {
+        Lugar lugar = disponivel.lugar();
+        return lugar.codigo() + "  |  " + (lugar.interior() ? "Interior" : "Exterior") + "  |  "
+                + Utils.formatarPreco(lugar.preco()) + " por noite  |  " + (disponivel.livre() ? "Livre" : "Ocupado");
     }
 
     private static String descrever(Servico servico) {

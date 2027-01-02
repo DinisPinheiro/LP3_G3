@@ -1,5 +1,6 @@
 package com.hotel4you.hotel4you.Utils;
 
+import com.hotel4you.hotel4you.API.ParkingApiException;
 import com.hotel4you.hotel4you.DAO.LigacaoIndisponivelException;
 import com.hotel4you.hotel4you.DAO.db.DBConnection;
 import javafx.concurrent.Task;
@@ -155,7 +156,8 @@ public final class SegundoPlano {
 
     private static void tratarFalha(Throwable erro, boolean gravacao, Runnable repetir,
                                     Consumer<RuntimeException> aoFalhar) {
-        if (!DBConnection.eFalhaDeLigacao(erro)) {
+        // Uma falha de rede na API de estacionamento (S10) não é da base de dados: mostra a sua mensagem.
+        if (erro instanceof ParkingApiException || !DBConnection.eFalhaDeLigacao(erro)) {
             aoFalhar.accept(comoRuntime(erro));
             return;
         }

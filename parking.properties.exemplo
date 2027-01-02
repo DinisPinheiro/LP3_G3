@@ -1,0 +1,4 @@
+# Copiar para parking.properties (ignorado pelo git) e preencher.
+parking.url=https://services.inapa.com/parking4hotel/api/
+parking.user=
+parking.password=

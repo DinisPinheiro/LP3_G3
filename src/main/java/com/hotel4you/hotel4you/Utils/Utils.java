@@ -16,8 +16,6 @@ import java.util.regex.Pattern;
  * Os ViewControllers leem o texto dos campos e usam estes métodos para o validar.
  * Se o valor for inválido, mostram uma mensagem de erro no ecrã e não avançam.
  * Os métodos não mostram nada nem leem do teclado, por isso são fáceis de testar.
- * <p>
- * Apoio de IA: Claude (Anthropic), revisto pela equipa.
  */
 public final class Utils {
 
@@ -27,6 +25,7 @@ public final class Utils {
     private static final DateTimeFormatter FORMATO_DATA =
             DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private static final Pattern DECIMAL = Pattern.compile("-?\\d+(\\.\\d+)?");
+    private static final Pattern MATRICULA = Pattern.compile("[A-Z0-9]+(-[A-Z0-9]+)*");
     private static final Locale PORTUGAL = Locale.forLanguageTag("pt-PT");
 
     private Utils() {
@@ -115,6 +114,22 @@ public final class Utils {
         } catch (DateTimeParseException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Lê uma matrícula, portuguesa ou estrangeira: letras, números e hífenes, de 4 a 12 caracteres. Os
+     * espaços passam a hífenes e as letras a maiúsculas.
+     *
+     * @param texto texto a converter
+     * @return a matrícula, ou vazio se o texto for nulo ou não for uma matrícula válida
+     */
+    public static Optional<String> converterMatricula(String texto) {
+        if (texto == null) {
+            return Optional.empty();
+        }
+        String matricula = texto.trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", "-");
+        boolean valida = matricula.length() >= 4 && matricula.length() <= 12 && MATRICULA.matcher(matricula).matches();
+        return valida ? Optional.of(matricula) : Optional.empty();
     }
 
     /**

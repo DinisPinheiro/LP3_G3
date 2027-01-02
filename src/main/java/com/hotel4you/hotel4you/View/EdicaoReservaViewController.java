@@ -6,6 +6,8 @@ import com.hotel4you.hotel4you.Model.ConsumoServico;
 import com.hotel4you.hotel4you.Model.ProdutoReserva;
 import com.hotel4you.hotel4you.Model.Reserva;
 import com.hotel4you.hotel4you.Model.Servico;
+import com.hotel4you.hotel4you.Model.estacionamento.Ticket;
+import com.hotel4you.hotel4you.Model.estacionamento.TicketComQr;
 import com.hotel4you.hotel4you.Utils.Navegador;
 import com.hotel4you.hotel4you.Utils.SegundoPlano;
 
@@ -17,9 +19,14 @@ import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
+import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -77,6 +84,12 @@ public class EdicaoReservaViewController {
     private Button botaoAlterarProduto;
     @FXML
     private Button botaoRemoverProduto;
+    @FXML
+    private VBox painelEstacionamento;
+    @FXML
+    private Label labelTicket;
+    @FXML
+    private ImageView imagemQr;
 
     public EdicaoReservaViewController(EdicaoReservaController controller) {
         this.controller = controller;
@@ -208,6 +221,7 @@ public class EdicaoReservaViewController {
         labelEstado.setText("Estado: " + reservaSelecionada.getEstado());
 
         atualizarDetalhes();
+        mostrarEstacionamento(reservaSelecionada);
         boolean podeEditarDatas = reservaSelecionada.podeEditarDatas();
         boolean aposCheckIn = reservaSelecionada.getEstado() == com.hotel4you.hotel4you.Model.enums.EstadoReserva.CHECK_IN;
         campoEntrada.setValue(reservaSelecionada.getDataEntrada());
@@ -238,6 +252,44 @@ public class EdicaoReservaViewController {
         } else {
             labelMensagem.setText("Esta reserva não pode ser editada.");
         }
+    }
+
+    /**
+     * S10-10: pede o ticket em segundo plano, à parte, para a reserva aparecer mesmo que a API falhe.
+     * Sem ticket o painel fica escondido.
+     */
+    private void mostrarEstacionamento(Reserva reserva) {
+        boolean temTicket = reserva.getTicketEstacionamento() != null;
+        painelEstacionamento.setVisible(temTicket);
+        painelEstacionamento.setManaged(temTicket);
+        imagemQr.setImage(null);
+        if (!temTicket) {
+            return;
+        }
+        labelTicket.setText("A consultar o ticket...");
+        SegundoPlano.executar("Ticket de estacionamento", () -> controller.consultarEstacionamento(reserva),
+                resultado -> {
+                    // Entretanto o utilizador pode ter escolhido outra reserva.
+                    if (reservaSelecionada.getId() == reserva.getId()) {
+                        resultado.ifPresent(this::preencherTicket);
+                    }
+                },
+                erro -> {
+                    if (reservaSelecionada.getId() == reserva.getId()) {
+                        labelTicket.setText(erro.getMessage());
+                    }
+                });
+    }
+
+    private void preencherTicket(TicketComQr dados) {
+        Ticket t = dados.ticket();
+        DateTimeFormatter formato = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        labelTicket.setText("Lugar: " + t.lugar()
+                + "\nMatrícula: " + (t.matricula() == null ? "não disponível" : t.matricula())
+                + "\nInício: " + t.inicio().format(formato)
+                + "\nFim: " + t.fim().format(formato)
+                + (t.ativo() ? "" : "\nTicket inutilizado"));
+        imagemQr.setImage(new Image(new ByteArrayInputStream(dados.qr())));
     }
 
     /**

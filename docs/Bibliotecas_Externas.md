@@ -12,3 +12,8 @@ Todas as bibliotecas que não vêm no JDK, onde se usam e porquê. Versões em `
 
 Plugins Maven de apoio (não entram no executável): `maven-compiler-plugin`, `maven-surefire-plugin`,
 `maven-javadoc-plugin` (Javadoc do código e dos testes) e `javafx-maven-plugin` (executar e gerar o executável).
+
+## API de estacionamento (S10-07)
+
+- **HTTP:** `java.net.http.HttpClient`, do próprio JDK (módulo `java.net.http`). Não acrescenta dependências e suporta tempos limite. Alternativas rejeitadas: OkHttp e Apache HttpClient (bibliotecas novas para só 6 pedidos).
+- **JSON:** Jackson, já usado no projeto (S7-03). Evita ter duas bibliotecas para o mesmo, como aconteceria com o Gson.

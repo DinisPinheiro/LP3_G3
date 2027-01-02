@@ -61,6 +61,22 @@ public interface ReservaDAO extends DAO<Reserva> {
     void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos);
 
     /**
+     * Igual a {@link #cancelar(Reserva, EstadoReserva, List)}, mas corre uma ação antes de confirmar (S10-11:
+     * inutilizar o ticket na API, que não se pode desfazer). Ver {@link #remover(int, Runnable)}.
+     *
+     * @param reserva          reserva já cancelada no model
+     * @param estadoAnterior   estado antes do cancelamento
+     * @param consumos         saídas de stock dos consumíveis (pode ser vazia)
+     * @param antesDeConfirmar ação a correr; se lançar uma exceção, nada fica gravado
+     * @throws DAOException se não for possível guardar; a ação não chega a correr
+     */
+    default void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos,
+                          Runnable antesDeConfirmar) {
+        antesDeConfirmar.run();
+        cancelar(reserva, estadoAnterior, consumos);
+    }
+
+    /**
      * Atualiza os serviços e o valor total de uma reserva com check-in. Também guarda os produtos do
      * stock da reserva, porque os serviços ligados ao stock (ex.: bebidas) mudam esses produtos (S7-01),
      * e confirma que o stock chega.
@@ -81,6 +97,23 @@ public interface ReservaDAO extends DAO<Reserva> {
      */
     @Override
     void remover(int id);
+
+    /**
+     * Igual a {@link #remover(int)}, mas corre uma ação antes de confirmar (S10-11: eliminar o ticket de
+     * estacionamento na API, que não se pode desfazer). Se a ação falhar, a reserva não é apagada; se a
+     * reserva não puder ser apagada, a ação não chega a correr.
+     * <p>
+     * A implementação SQL corre a ação dentro da transação, depois de apagar e antes do commit. Esta, por
+     * omissão (DAO em memória dos testes), corre-a antes de apagar.
+     *
+     * @param id                 identificador da reserva
+     * @param antesDeConfirmar   ação a correr; se lançar uma exceção, nada é apagado
+     * @throws DAOException se a reserva não existir, se já teve check-in ou se não for possível apagar
+     */
+    default void remover(int id, Runnable antesDeConfirmar) {
+        antesDeConfirmar.run();
+        remover(id);
+    }
 
     /**
      * Guarda o check-in (S9-04): o cartão novo (ainda sem id) e a reserva já com o check-in feito no
@@ -129,6 +162,23 @@ public interface ReservaDAO extends DAO<Reserva> {
         if (!consumos.isEmpty()) {
             stockDAO.registarSaidas(consumos);
         }
+    }
+
+    /**
+     * Igual a {@link #registarCheckOut(Reserva, List, CartaoDAO, StockDAO)}, mas corre uma ação antes de
+     * confirmar (S10-11: inutilizar o ticket na API). Ver {@link #remover(int, Runnable)}.
+     *
+     * @param reserva          reserva com o check-out feito no model
+     * @param consumos         saídas de stock dos consumíveis (pode ser vazia)
+     * @param cartaoDAO        onde o cartão é atualizado (só nos DAO sem transações)
+     * @param stockDAO         onde as saídas são registadas (só nos DAO sem transações)
+     * @param antesDeConfirmar ação a correr; se lançar uma exceção, nada fica gravado
+     * @throws DAOException se não for possível guardar; a ação não chega a correr
+     */
+    default void registarCheckOut(Reserva reserva, List<MovimentoStock> consumos, CartaoDAO cartaoDAO,
+                                  StockDAO stockDAO, Runnable antesDeConfirmar) {
+        antesDeConfirmar.run();
+        registarCheckOut(reserva, consumos, cartaoDAO, stockDAO);
     }
 
     /**

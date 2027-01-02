@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- S10-12: o gestor e os funcionários consultam os tickets de todos os clientes e a ocupação dos lugares. -->
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx"
+      xmlns:fx="http://javafx.com/fxml"
+      fx:controller="com.hotel4you.hotel4you.View.ConsultaEstacionamentoViewController"
+      spacing="10">
+    <padding>
+        <Insets top="16" right="16" bottom="16" left="16"/>
+    </padding>
+
+    <Label text="Tickets de estacionamento" style="-fx-font-size: 18px; -fx-font-weight: bold;"/>
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Label text="Estado:"/>
+        <ComboBox fx:id="filtroEstado" prefWidth="150"/>
+        <Button text="Atualizar" onAction="#onAtualizar"/>
+    </HBox>
+    <TableView fx:id="tabelaTickets" prefHeight="260" VBox.vgrow="ALWAYS">
+        <columns>
+            <TableColumn fx:id="colunaLugar" text="Lugar" prefWidth="70"/>
+            <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="180"/>
+            <TableColumn fx:id="colunaMatricula" text="Matrícula" prefWidth="110"/>
+            <TableColumn fx:id="colunaInicio" text="Início" prefWidth="130"/>
+            <TableColumn fx:id="colunaFim" text="Fim" prefWidth="130"/>
+            <TableColumn fx:id="colunaEstado" text="Estado" prefWidth="80"/>
+        </columns>
+    </TableView>
+    <Label fx:id="labelTickets" wrapText="true"/>
+
+    <Label text="Ocupação dos lugares neste momento" style="-fx-font-weight: bold;"/>
+    <TableView fx:id="tabelaLugares" prefHeight="200" VBox.vgrow="SOMETIMES">
+        <columns>
+            <TableColumn fx:id="colunaCodigo" text="Lugar" prefWidth="70"/>
+            <TableColumn fx:id="colunaTipo" text="Tipo" prefWidth="100"/>
+            <TableColumn fx:id="colunaPreco" text="Valor por noite" prefWidth="120"/>
+            <TableColumn fx:id="colunaOcupacao" text="Ocupação" prefWidth="100"/>
+        </columns>
+    </TableView>
+    <Label fx:id="labelLugares" wrapText="true"/>
+
+    <Button text="Voltar ao menu" onAction="#onVoltar"/>
+</VBox>

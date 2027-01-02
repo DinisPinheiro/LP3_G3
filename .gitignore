@@ -37,3 +37,6 @@ build/
 
 ### Properties da Base de dados ###
 db.properties
+
+# Credenciais da API de estacionamento
+parking.properties

@@ -48,7 +48,7 @@ public class ReservaDAOSQL implements ReservaDAO {
      * As colunas do cartão têm outro nome porque o quarto também tem {@code Numero} e {@code Ativo}.
      */
     private static final String SELECT = "SELECT r.IdReserva, r.IdCliente, r.IdQuarto, r.DataEntrada, r.DataSaida, "
-            + "r.Estado, r.DataCheckIn, r.DataCheckOut, r.IdCartao, r.PrecoBaseNoite, r.ValorVistaNoite, "
+            + "r.Estado, r.DataCheckIn, r.DataCheckOut, r.IdCartao, r.PrecoBaseNoite, r.ValorVistaNoite, r.TicketEstacionamento, r.ValorTotal, "
             + "c.Nome, c.Nif, c.Contacto, "
             + "q.Numero, q.Piso, q.Local, q.Tipo, q.PrecoBase, q.Vista, q.Ativo, q.PrecoPersonalizado, "
             + "q.EquipamentosPersonalizados, sv.Valor AS SuplementoVista, "
@@ -92,7 +92,8 @@ public class ReservaDAOSQL implements ReservaDAO {
             throw new DAOException("O cliente e o quarto da reserva têm de estar guardados.");
         }
         String sql = "INSERT INTO dbo.Reserva (IdCliente, IdQuarto, DataEntrada, DataSaida, Estado, ValorTotal, "
-                + "DataCheckIn, DataCheckOut, PrecoBaseNoite, ValorVistaNoite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "DataCheckIn, DataCheckOut, PrecoBaseNoite, ValorVistaNoite, TicketEstacionamento) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             conn.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
@@ -114,6 +115,9 @@ public class ReservaDAOSQL implements ReservaDAO {
                     SqlUtil.definirDataHora(ps, 8, reserva.getDataCheckOut());
                     ps.setBigDecimal(9, reserva.getPrecoBaseNoite());
                     ps.setBigDecimal(10, reserva.getValorVistaNoite());
+                    // S10-09: do estacionamento só se guarda o ticket ID; o valor vai no total.
+                    ps.setString(11, reserva.getTicketEstacionamento() == null ? null
+                            : reserva.getTicketEstacionamento().toString());
                 });
                 gravarServicos(conn, id, reserva.getConsumos());
                 gravarProdutos(conn, id, reserva.getProdutos());
@@ -183,6 +187,12 @@ public class ReservaDAOSQL implements ReservaDAO {
     @Override
     public void registarCheckOut(Reserva reserva, List<MovimentoStock> consumos, CartaoDAO cartaoDAO,
                                  StockDAO stockDAO) {
+        registarCheckOut(reserva, consumos, cartaoDAO, stockDAO, () -> { });
+    }
+
+    @Override
+    public void registarCheckOut(Reserva reserva, List<MovimentoStock> consumos, CartaoDAO cartaoDAO,
+                                 StockDAO stockDAO, Runnable antesDeConfirmar) {
         exigirCartaoGuardado(reserva);
         SqlUtil.emTransacao("Não foi possível guardar o check-out.", conn -> {
             if (reserva.getCartao() != null) {
@@ -190,6 +200,7 @@ public class ReservaDAOSQL implements ReservaDAO {
             }
             gravarAtualizacao(conn, reserva);
             StockDAOSQL.registarSaidas(conn, consumos);
+            antesDeConfirmar.run();   // S10-11: se falhar, o rollback desfaz o check-out
             return null;
         });
     }
@@ -233,6 +244,12 @@ public class ReservaDAOSQL implements ReservaDAO {
 
     @Override
     public void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos) {
+        cancelar(reserva, estadoAnterior, consumos, () -> { });
+    }
+
+    @Override
+    public void cancelar(Reserva reserva, EstadoReserva estadoAnterior, List<MovimentoStock> consumos,
+                         Runnable antesDeConfirmar) {
         CartaoMagnetico cartao = reserva.getCartao();
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
@@ -263,6 +280,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                 }
                 // 3. Stock: saída dos consumíveis.
                 StockDAOSQL.registarSaidas(conn, consumos);
+                antesDeConfirmar.run();   // S10-11: se falhar, o rollback desfaz o cancelamento
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
                 SqlUtil.reverter(conn, e);   // S9-04: sem esconder o erro original
@@ -343,6 +361,11 @@ public class ReservaDAOSQL implements ReservaDAO {
 
     @Override
     public void remover(int id) {
+        remover(id, () -> { });
+    }
+
+    @Override
+    public void remover(int id, Runnable antesDeConfirmar) {
         Reserva reserva = procurarPorId(id)
                 .orElseThrow(() -> new DAOException("A reserva com id " + id + " não existe."));
         // Regra do check-in (definida no model): uma reserva que já teve check-in nunca se apaga.
@@ -364,6 +387,7 @@ public class ReservaDAOSQL implements ReservaDAO {
                     throw new DAOException("A reserva n.º " + id + " já teve check-in ou deixou de existir "
                             + "e não pode ser apagada.");
                 }
+                antesDeConfirmar.run();   // S10-11: se falhar, o rollback repõe a reserva
                 conn.commit();
             } catch (SQLException e) {
                 SqlUtil.reverter(conn, e);
@@ -610,7 +634,8 @@ public class ReservaDAOSQL implements ReservaDAO {
                     linhas.add(new Linha(id, cliente, quarto, cartao, rs.getDate("DataEntrada").toLocalDate(),
                             rs.getDate("DataSaida").toLocalDate(), EstadoReserva.valueOf(rs.getString("Estado")),
                             SqlUtil.lerDataHora(rs, "DataCheckIn"), SqlUtil.lerDataHora(rs, "DataCheckOut"),
-                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite")));
+                            rs.getBigDecimal("PrecoBaseNoite"), rs.getBigDecimal("ValorVistaNoite"),
+                            rs.getString("TicketEstacionamento"), rs.getBigDecimal("ValorTotal")));
                 }
             }
             carregarServicos(conn, servicos);
@@ -623,9 +648,13 @@ public class ReservaDAOSQL implements ReservaDAO {
                 // Reserva guardada antes de existirem as colunas de preço: usa os preços atuais do quarto.
                 BigDecimal precoBase = l.precoBase() != null ? l.precoBase() : l.quarto().getPrecoBase();
                 BigDecimal valorVista = l.valorVista() != null ? l.valorVista() : l.quarto().getSuplementoVista();
-                reservas.add(new Reserva(l.id(), l.cliente(), l.quarto(), l.entrada(), l.saida(), precoBase,
+                Reserva reserva = new Reserva(l.id(), l.cliente(), l.quarto(), l.entrada(), l.saida(), precoBase,
                         valorVista, l.estado(), l.cartao(), l.checkIn(), l.checkOut(), servicos.get(l.id()),
-                        produtos.get(l.id())));
+                        produtos.get(l.id()));
+                if (l.ticket() != null) {
+                    reserva.recuperarEstacionamento(java.util.UUID.fromString(l.ticket()), l.total());
+                }
+                reservas.add(reserva);
             }
             return reservas;
         } catch (SQLException e) {
@@ -688,7 +717,7 @@ public class ReservaDAOSQL implements ReservaDAO {
     /** Uma reserva lida, à espera dos serviços e dos produtos (lidos a seguir, para todas de uma vez). */
     private record Linha(int id, Cliente cliente, Quarto quarto, CartaoMagnetico cartao, LocalDate entrada,
                          LocalDate saida, EstadoReserva estado, LocalDateTime checkIn, LocalDateTime checkOut,
-                         BigDecimal precoBase, BigDecimal valorVista) {
+                         BigDecimal precoBase, BigDecimal valorVista, String ticket, BigDecimal total) {
     }
 
     @Override
