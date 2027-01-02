@@ -124,6 +124,15 @@ public class MenuPrincipalViewController {
         );
 
         DESTINOS.put(
+                OpcaoMenu.CONSULTAR_ESTACIONAMENTO,
+                new Destino(
+                        "ConsultaEstacionamentoView.fxml",
+                        "Hotel4You - Estacionamento",
+                        "Tickets e lugares"
+                )
+        );
+
+        DESTINOS.put(
                 OpcaoMenu.SERVICOS_E_EXTRAS,
                 new Destino(
                         "GestaoServicosView.fxml",
