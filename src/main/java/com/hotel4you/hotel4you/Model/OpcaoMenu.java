@@ -2,6 +2,7 @@ package com.hotel4you.hotel4you.Model;
 
 import static com.hotel4you.hotel4you.Model.enums.Perfil.EMPRESA_RESTAURACAO;
 import static com.hotel4you.hotel4you.Model.enums.Perfil.FORNECEDOR;
+import static com.hotel4you.hotel4you.Model.enums.Perfil.FUNCIONARIO;
 import static com.hotel4you.hotel4you.Model.enums.Perfil.GESTOR;
 import static com.hotel4you.hotel4you.Model.enums.Perfil.RECECIONISTA;
 
@@ -35,6 +36,9 @@ public enum OpcaoMenu {
     GERIR_STOCK("Gerir stock", RECECIONISTA, GESTOR),
     APROVAR_ENTREGAS("Aprovar entregas dos fornecedores", RECECIONISTA, GESTOR),
     REGISTAR_SUGESTAO_QUEIXA("Registar sugestão ou queixa", RECECIONISTA, GESTOR),
+
+    // Gestor e funcionários do hotel (S10-12)
+    CONSULTAR_ESTACIONAMENTO("Consultar tickets e lugares", RECECIONISTA, GESTOR, FUNCIONARIO),
 
     // Só gestor
     GERIR_FUNCIONARIOS("Gerir funcionários", GESTOR),

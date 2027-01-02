@@ -1,5 +1,8 @@
 package com.hotel4you.hotel4you;
 
+import com.hotel4you.hotel4you.API.ConfiguracaoParking;
+import com.hotel4you.hotel4you.API.ParkingApi;
+import com.hotel4you.hotel4you.API.ParkingApiHttp;
 import com.hotel4you.hotel4you.Controller.*;
 import com.hotel4you.hotel4you.DAO.*;
 import com.hotel4you.hotel4you.Utils.PastaImportacoes;
@@ -93,6 +96,11 @@ final class Dependencias {
             return new GestaoCancelamentoReservasViewController(gestaoReservasController());
         }
 
+        // Estacionamento (S10-12)
+        if (tipo == ConsultaEstacionamentoViewController.class) {
+            return new ConsultaEstacionamentoViewController(estacionamentoController());
+        }
+
         // Check-in e check-out
         if (tipo == CheckInCheckOutViewController.class) {
             return new CheckInCheckOutViewController(checkInCheckOutController(), gestaoReservasController());
@@ -178,19 +186,23 @@ final class Dependencias {
     private GestaoReservasController gestaoReservasController() {
         return unico(GestaoReservasController.class,
                 () -> new GestaoReservasController(reservaDAO(), clienteDAO(), quartoDAO(), servicoDAO(),
-                        stockDAO(), sessao));
+                        stockDAO(), sessao, parkingApi()));
+    }
+
+    private EstacionamentoController estacionamentoController() {
+        return unico(EstacionamentoController.class,
+                () -> new EstacionamentoController(parkingApi(), clienteDAO(), sessao));
     }
 
     private EdicaoReservaController edicaoReservaController() {
         return unico(EdicaoReservaController.class,
-                () -> new EdicaoReservaController(reservaDAO(), servicoDAO(), stockDAO(), sessao,
-                        new com.hotel4you.hotel4you.API.ParkingApiHttp(
-                                com.hotel4you.hotel4you.API.ConfiguracaoParking::carregar)));
+                () -> new EdicaoReservaController(reservaDAO(), servicoDAO(), stockDAO(), sessao, parkingApi()));
     }
 
     private CheckInCheckOutController checkInCheckOutController() {
         return unico(CheckInCheckOutController.class,
-                () -> new CheckInCheckOutController(reservaDAO(), cartaoDAO(), stockDAO(), sessao));
+                () -> new CheckInCheckOutController(reservaDAO(), cartaoDAO(), stockDAO(), sessao,
+                        parkingApi()));
     }
 
     private PassagemController passagemController() {
@@ -229,6 +241,11 @@ final class Dependencias {
                         gestaoXsdController(), sessao, pastaImportacoes()));
     }
 
+
+    /** API de estacionamento, a mesma para todos os controllers. */
+    private ParkingApi parkingApi() {
+        return unico(ParkingApi.class, () -> new ParkingApiHttp(ConfiguracaoParking::carregar));
+    }
 
     /** Pasta das importações, partilhada pela importação e pela aprovação das entregas. */
     private PastaImportacoes pastaImportacoes() {

@@ -16,4 +16,24 @@ import java.util.UUID;
  */
 public record Ticket(UUID id, String clienteId, String matricula, LocalDateTime inicio, LocalDateTime fim,
         String lugar, boolean ativo) {
+
+    /**
+     * S10-08: um ticket só ocupa o lugar se estiver ativo e se as suas datas se cruzarem com o período. Um
+     * ticket que acaba à hora em que o período começa não o ocupa.
+     *
+     * @param de  início do período
+     * @param ate fim do período
+     * @return {@code true} se o lugar está ocupado por este ticket nesse período
+     */
+    public boolean ocupa(LocalDateTime de, LocalDateTime ate) {
+        return ativo && inicio.isBefore(ate) && fim.isAfter(de);
+    }
+
+    /**
+     * @param novoEstado {@code false} para inutilizar o ticket, {@code true} para o voltar a ativar
+     * @return o mesmo ticket com o estado indicado
+     */
+    public Ticket comEstado(boolean novoEstado) {
+        return new Ticket(id, clienteId, matricula, inicio, fim, lugar, novoEstado);
+    }
 }
